@@ -18,11 +18,13 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Scale,
   SkipForward,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { EventFeed } from './components/EventFeed';
 import { InspectorPanel } from './components/InspectorPanel';
+import { SocietyDrawer } from './components/SocietyDrawer';
 import { TownScene } from './scene/TownScene';
 
 const WORKER_URL =
@@ -53,6 +55,7 @@ export function App() {
     llmCalls: 0,
   });
   const [selectedId, setSelectedId] = useState<string | null>('nora');
+  const [showSociety, setShowSociety] = useState<boolean>(false);
   const [roofCutaway, setRoofCutaway] = useState<boolean>(true);
   const [playing, setPlaying] = useState<boolean>(true);
   const [speed, setSpeed] = useState<1 | 2 | 5>(1);
@@ -193,6 +196,21 @@ export function App() {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            onClick={() => setShowSociety((s) => !s)}
+            title="Toggle Society & Culture Drawer"
+            className={`px-2.5 py-1.5 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer border ${
+              showSociety
+                ? 'bg-amber-500 text-slate-950 border-amber-400'
+                : world.cultureNorms?.strikeActive
+                  ? 'bg-rose-900/80 text-rose-100 border-rose-500'
+                  : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+            }`}
+          >
+            <Scale className="w-3.5 h-3.5" />
+            Society{world.cultureNorms?.strikeActive ? ' (STRIKE)' : ''}
+          </button>
+          <button
+            type="button"
             onClick={() => setRoofCutaway((r) => !r)}
             title="Toggle Daylight HQ Cutaway Roof"
             className={`px-2.5 py-1.5 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer border ${
@@ -294,15 +312,19 @@ export function App() {
           </div>
         </div>
 
-        {selectedEmployee && (
-          <InspectorPanel
-            employee={selectedEmployee}
-            allEmployees={world.employees}
-            memories={memories}
-            playbook={mode === 'live' ? playbook : null}
-            onClose={() => setSelectedId(null)}
-            onSelectEmployee={(id) => setSelectedId(id)}
-          />
+        {showSociety ? (
+          <SocietyDrawer world={world} onClose={() => setShowSociety(false)} />
+        ) : (
+          selectedEmployee && (
+            <InspectorPanel
+              employee={selectedEmployee}
+              allEmployees={world.employees}
+              memories={memories}
+              playbook={mode === 'live' ? playbook : null}
+              onClose={() => setSelectedId(null)}
+              onSelectEmployee={(id) => setSelectedId(id)}
+            />
+          )
         )}
       </main>
     </div>

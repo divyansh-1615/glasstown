@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createInitialWorld, runSimulation, stepWorld } from './engine.js';
 import { computeStepRewards, runNightlySelfTraining } from './rlvr.js';
+import { applyValidatedToolCall } from './tools.js';
 
 test('initial world has 10 neutral-named Daylight employees', () => {
   const world = createInitialWorld(42);
@@ -76,4 +77,47 @@ test('RLVR verifiers and nightly self-training produce bounded 0..1 rewards and 
   const playbooks = runNightlySelfTraining(res.state, records);
   assert.equal(playbooks.length, 10);
   assert.ok(playbooks[0].ruleText.length > 10);
+});
+
+test('civilizational economy, proposals, voting, and coalitions apply to WorldState', () => {
+  const world = createInitialWorld(42);
+  assert.ok(world.economy.wealthGap > 0);
+  const nora = world.employees.find((e) => e.id === 'nora')!;
+  const propRes = applyValidatedToolCall(
+    world,
+    nora,
+    {
+      name: 'propose_policy',
+      args: { title: 'Greenview Wage Hike', rule_type: 'wage_hike', rule_value: 15 },
+    },
+    0,
+  );
+  assert.equal(propRes.accepted, true);
+  assert.equal(world.proposals.length, 1);
+
+  const propId = world.proposals[0].id;
+  for (const id of ['maya', 'tessa', 'daniel']) {
+    const voter = world.employees.find((e) => e.id === id)!;
+    const voteRes = applyValidatedToolCall(
+      world,
+      voter,
+      { name: 'vote_on_policy', args: { proposal_id: propId, vote: 'for', reason: 'Fair pay' } },
+      1,
+    );
+    assert.equal(voteRes.accepted, true);
+  }
+  assert.equal(world.proposals[0].status, 'passed');
+  assert.ok(world.activePolicies.includes('wage_hike'));
+
+  const facRes = applyValidatedToolCall(
+    world,
+    nora,
+    {
+      name: 'form_or_join_coalition',
+      args: { faction_name: 'Greenview Guild', goal: 'Protect engineers from crunch' },
+    },
+    2,
+  );
+  assert.equal(facRes.accepted, true);
+  assert.equal(world.factions.length, 1);
 });

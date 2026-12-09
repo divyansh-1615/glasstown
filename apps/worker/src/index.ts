@@ -14,7 +14,7 @@ import { runSelectiveAgentBrain } from './brain';
 
 export interface Env {
   DB: D1Database;
-  GEMINI_API_KEY?: string;
+  GROQ_API_KEY?: string;
 }
 
 const CORS_HEADERS = {
@@ -178,7 +178,7 @@ async function advanceAndPersist(env: Env): Promise<{ state: WorldState; events:
     const brainRes = await runSelectiveAgentBrain(
       state,
       recentMems,
-      env.GEMINI_API_KEY,
+      env.GROQ_API_KEY,
       pb?.ruleText,
     );
     events.push(...brainRes.events);
@@ -299,6 +299,55 @@ async function advanceAndPersist(env: Env): Promise<{ state: WorldState; events:
     );
   }
 
+  for (const prop of state.proposals) {
+    stmts.push(
+      env.DB
+        .prepare(
+          `INSERT OR REPLACE INTO proposals
+           (id, proposed_by, title, rule_type, rule_value, status, votes_for, votes_against, created_day)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          prop.id,
+          prop.proposedBy,
+          prop.title,
+          prop.ruleType,
+          prop.ruleValue,
+          prop.status,
+          prop.votesFor,
+          prop.votesAgainst,
+          prop.createdDay,
+        ),
+    );
+  }
+
+  for (const fac of state.factions) {
+    stmts.push(
+      env.DB
+        .prepare(
+          `INSERT OR REPLACE INTO factions (id, name, leader_id, member_ids_json, goal)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .bind(fac.id, fac.name, fac.leaderId, JSON.stringify(fac.memberIds), fac.goal),
+    );
+  }
+
+  stmts.push(
+    env.DB
+      .prepare(
+        `INSERT OR REPLACE INTO culture_norms
+         (id, overtime_norm, trust_index, fairness_index, strike_active, updated_tick)
+         VALUES (1, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        state.cultureNorms.overtimeNorm,
+        state.cultureNorms.trustIndex,
+        state.cultureNorms.fairnessIndex,
+        state.cultureNorms.strikeActive ? 1 : 0,
+        state.tick,
+      ),
+  );
+
   if (metric) {
     stmts.push(
       env.DB
@@ -334,6 +383,10 @@ export default {
 
     if (url.pathname === '/health') {
       return json({ ok: true, service: 'glasstown-worker' });
+    }
+
+    if (url.pathname === '/api/health' && request.method === 'GET') {
+      return json({ ok: true, provider: 'groq', hasKey: Boolean(env.GROQ_API_KEY) });
     }
 
     if (url.pathname === '/api/world' && request.method === 'GET') {

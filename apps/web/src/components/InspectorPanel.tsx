@@ -82,6 +82,21 @@ export function InspectorPanel({
           <StatBar label="Ambition" value={employee.stats.ambition} color="bg-amber-400" />
         </div>
 
+        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800 text-xs">
+          <div className="p-2 rounded bg-slate-800/60">
+            <div className="text-[10px] text-slate-400">Cash / Savings</div>
+            <div className="font-mono font-semibold text-emerald-300">
+              ${employee.money ?? 0} / ${employee.savings ?? 0}
+            </div>
+          </div>
+          <div className="p-2 rounded bg-slate-800/60">
+            <div className="text-[10px] text-slate-400">Wage / Rent (day)</div>
+            <div className="font-mono font-semibold text-amber-300">
+              +${employee.dailyWage ?? 0} / -${employee.dailyRent ?? 0}
+            </div>
+          </div>
+        </div>
+
         <div className="pt-2 border-t border-slate-800">
           <div className="text-xs font-semibold text-slate-300 mb-2">
             RLVR Playbook (Nightly Self-Training)

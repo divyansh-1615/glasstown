@@ -20,7 +20,18 @@ export function clamp(val: number, min = 0, max = 100): number {
   return Math.max(min, Math.min(max, Math.round(val)));
 }
 
+export function computeWealthGap(employees: Employee[]): number {
+  const crestwood = employees.filter((e) => e.society === 'crestwood');
+  const greenview = employees.filter((e) => e.society === 'greenview');
+  const avg = (list: Employee[]) =>
+    list.length === 0
+      ? 0
+      : list.reduce((sum, e) => sum + e.money + e.savings, 0) / list.length;
+  return Math.round(avg(crestwood) - avg(greenview));
+}
+
 export function createInitialWorld(seed = 42): WorldState {
+  const employees = createInitialEmployees();
   return {
     tick: 0,
     day: 1,
@@ -29,7 +40,21 @@ export function createInitialWorld(seed = 42): WorldState {
     weather: 'sunny',
     weatherTicksRemaining: 16,
     seed,
-    employees: createInitialEmployees(),
+    employees,
+    economy: {
+      companyTreasury: 5000,
+      coffeePrice: 6,
+      wealthGap: computeWealthGap(employees),
+    },
+    proposals: [],
+    factions: [],
+    cultureNorms: {
+      overtimeNorm: 0.35,
+      trustIndex: 0.72,
+      fairnessIndex: 0.65,
+      strikeActive: false,
+    },
+    activePolicies: [],
   };
 }
 
@@ -57,7 +82,31 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
   const day = state.day + Math.floor(rawMinutes / MINUTES_PER_DAY);
   const simTimeMinutes = rawMinutes % MINUTES_PER_DAY;
   const phase = getTimePhase(simTimeMinutes);
-  const employees = cloneEmployees(state.employees);
+  const employees = cloneEmployees(state.employees).map((e) => ({
+    ...e,
+    money: e.money ?? (e.society === 'crestwood' ? 900 : 160),
+    dailyWage: e.dailyWage ?? (e.society === 'crestwood' ? 260 : 95),
+    dailyRent: e.dailyRent ?? (e.society === 'crestwood' ? 120 : 40),
+    savings: e.savings ?? (e.society === 'crestwood' ? 2400 : 220),
+  }));
+  const economy = {
+    companyTreasury: state.economy?.companyTreasury ?? 5000,
+    coffeePrice: state.economy?.coffeePrice ?? 6,
+    wealthGap: state.economy?.wealthGap ?? computeWealthGap(employees),
+  };
+  const proposals = (state.proposals ?? []).map((p) => ({ ...p, voterIds: [...p.voterIds] }));
+  const factions = (state.factions ?? []).map((f) => ({ ...f, memberIds: [...f.memberIds] }));
+  const cultureNorms = {
+    overtimeNorm: state.cultureNorms?.overtimeNorm ?? 0.35,
+    trustIndex: state.cultureNorms?.trustIndex ?? 0.72,
+    fairnessIndex: state.cultureNorms?.fairnessIndex ?? 0.65,
+    strikeActive: state.cultureNorms?.strikeActive ?? false,
+  };
+  const activePolicies = [...(state.activePolicies ?? [])];
+  const hasOvertimeCap = activePolicies.includes('overtime_cap');
+  const hasCrunchMandate = activePolicies.includes('crunch_mandate');
+  const hasWageHike = activePolicies.includes('wage_hike');
+  const hasHousingSubsidy = activePolicies.includes('housing_subsidy');
   const events: WorldEvent[] = [];
   const memories: AgentMemory[] = [];
   let evtIdx = 0;
@@ -166,29 +215,42 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
               : 'Taking a breather in the park';
         emp.stats.energy = clamp(emp.stats.energy + 3);
         emp.stats.stress = clamp(emp.stats.stress - 3);
+        if (breakSpot === 'coffee_stall' && emp.money >= economy.coffeePrice) {
+          emp.money -= economy.coffeePrice;
+          emp.stats.energy = clamp(emp.stats.energy + 2);
+        }
         if (breakSpot !== 'hq_pantry') {
           emp.stats.morale = clamp(emp.stats.morale + wMod.outdoorMoraleDelta);
         }
+      } else if (cultureNorms.strikeActive && emp.society === 'greenview') {
+        emp.location = 'park_bench';
+        emp.action = 'break';
+        emp.activity = 'Greenview strike rally (refusing tasks)';
+        emp.stats.stress = clamp(emp.stats.stress + 1);
       } else {
         emp.location = emp.workLocation;
         emp.action = 'working';
         emp.activity = emp.id === 'ben' ? 'Running pantry & deliveries' : 'Shipping Daylight features';
         emp.stats.energy = clamp(emp.stats.energy - 3);
         emp.stats.stress = clamp(emp.stats.stress + (emp.stats.energy < 30 ? 3 : 1));
+        economy.companyTreasury += 12;
       }
     } else if (phase === 'evening') {
       const wantsCrunch =
-        (emp.id === 'daniel' || emp.id === 'nora' || emp.id === 'alex') &&
-        (emp.stats.ambition >= 75 || emp.stats.stress >= 65) &&
-        rng() < 0.35;
+        !hasOvertimeCap &&
+        (hasCrunchMandate ||
+          ((emp.id === 'daniel' || emp.id === 'nora' || emp.id === 'alex') &&
+            (emp.stats.ambition >= 75 || emp.stats.stress >= 65) &&
+            rng() < 0.35));
 
-      if (emp.workingLate || (isWrapUpWindow && wantsCrunch)) {
+      if ((emp.workingLate || (isWrapUpWindow && wantsCrunch)) && !hasOvertimeCap) {
         emp.workingLate = true;
         emp.location = emp.workLocation;
         emp.action = 'working_late';
         emp.activity = 'Working late on release crunch';
         emp.stats.energy = clamp(emp.stats.energy - 4);
         emp.stats.stress = clamp(emp.stats.stress + 3);
+        economy.companyTreasury += cultureNorms.strikeActive ? 6 : 14;
       } else if (simTimeMinutes < 1110 && !wMod.prefersIndoors && rng() < 0.45) {
         emp.location = emp.society === 'greenview' ? 'coffee_stall' : 'park_bench';
         emp.action = 'break';
@@ -218,6 +280,39 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
         emp.activity = 'Sleeping at home';
         emp.stats.energy = clamp(emp.stats.energy + 6);
         emp.stats.stress = clamp(emp.stats.stress - 4);
+      }
+    }
+
+    // 7:00 AM daily rent deduction
+    if (simTimeMinutes === 420) {
+      const discount = hasHousingSubsidy && emp.society === 'greenview' ? 0.35 : 0;
+      const rentDue = Math.round(emp.dailyRent * (1 - discount));
+      if (discount > 0) {
+        economy.companyTreasury = Math.max(0, economy.companyTreasury - (emp.dailyRent - rentDue));
+      }
+      emp.money -= rentDue;
+      if (emp.money < 0 && emp.savings > 0) {
+        const pull = Math.min(emp.savings, Math.abs(emp.money));
+        emp.savings -= pull;
+        emp.money += pull;
+      }
+      if (emp.money < emp.dailyRent * 2) {
+        emp.stats.stress = clamp(emp.stats.stress + 3);
+        emp.stats.morale = clamp(emp.stats.morale - 2);
+      }
+    }
+
+    // 6:00 PM daily wage payout
+    if (simTimeMinutes === 1080) {
+      const hike = hasWageHike && emp.society === 'greenview' ? 1.15 : 1;
+      const wage = Math.round(emp.dailyWage * hike);
+      const payout = Math.min(economy.companyTreasury, wage);
+      economy.companyTreasury -= payout;
+      emp.money += payout;
+      if (emp.money > emp.dailyRent * 4) {
+        const save = Math.round((emp.money - emp.dailyRent * 4) * 0.25);
+        emp.money -= save;
+        emp.savings += save;
       }
     }
 
@@ -361,6 +456,36 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
     }
   }
 
+  economy.wealthGap = computeWealthGap(employees);
+
+  // 10:00 PM daily cultural norms & strike evaluation
+  if (simTimeMinutes === 1320) {
+    const lateCount = employees.filter((e) => e.workingLate).length;
+    cultureNorms.overtimeNorm = Number(
+      Math.min(1, Math.max(0, cultureNorms.overtimeNorm * 0.7 + (lateCount / employees.length) * 0.3)).toFixed(2),
+    );
+    const trustVals = employees.flatMap((e) => Object.values(e.trust));
+    const avgTrust = trustVals.length ? trustVals.reduce((a, b) => a + b, 0) / trustVals.length / 100 : 0.65;
+    cultureNorms.trustIndex = Number(avgTrust.toFixed(2));
+    const greenview = employees.filter((e) => e.society === 'greenview');
+    const avgGvMorale = greenview.reduce((s, e) => s + e.stats.morale, 0) / Math.max(1, greenview.length);
+    if (avgGvMorale < 40 && factions.length > 0 && !cultureNorms.strikeActive) {
+      cultureNorms.strikeActive = true;
+      events.push({
+        id: makeEventId(nextTick, evtIdx++),
+        tick: nextTick,
+        day,
+        simTimeMinutes,
+        type: 'strike',
+        actorId: factions[0].leaderId,
+        zone: 'park',
+        location: 'park_bench',
+        summary: `Greenview morale dropped to ${Math.round(avgGvMorale)}; ${factions[0].name} launched a work strike!`,
+        isAnomaly: true,
+      });
+    }
+  }
+
   return {
     state: {
       tick: nextTick,
@@ -371,6 +496,11 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
       weatherTicksRemaining,
       seed: state.seed,
       employees,
+      economy,
+      proposals,
+      factions,
+      cultureNorms,
+      activePolicies,
     },
     events,
     memories,

@@ -54,6 +54,10 @@ export interface Employee {
   workingLate: boolean;
   burnoutDays: number;
   skill: number;
+  money: number;
+  dailyWage: number;
+  dailyRent: number;
+  savings: number;
 }
 
 export interface AgentMemory {
@@ -88,7 +92,52 @@ export type WorldEventType =
   | 'burnout_warning'
   | 'weather_shift'
   | 'agent_decision'
-  | 'rest';
+  | 'rest'
+  | 'policy_proposal'
+  | 'policy_vote'
+  | 'coalition'
+  | 'strike'
+  | 'economy';
+
+export type PolicyRuleType =
+  | 'wage_hike'
+  | 'overtime_cap'
+  | 'crunch_mandate'
+  | 'housing_subsidy';
+
+export interface Proposal {
+  id: string;
+  proposedBy: string;
+  title: string;
+  ruleType: PolicyRuleType;
+  ruleValue: number;
+  status: 'open' | 'passed' | 'rejected';
+  votesFor: number;
+  votesAgainst: number;
+  voterIds: string[];
+  createdDay: number;
+}
+
+export interface Faction {
+  id: string;
+  name: string;
+  leaderId: string;
+  memberIds: string[];
+  goal: string;
+}
+
+export interface CultureNorms {
+  overtimeNorm: number;
+  trustIndex: number;
+  fairnessIndex: number;
+  strikeActive: boolean;
+}
+
+export interface EconomyState {
+  companyTreasury: number;
+  coffeePrice: number;
+  wealthGap: number;
+}
 
 export interface StatDelta {
   energy?: number;
@@ -123,6 +172,11 @@ export interface WorldState {
   weatherTicksRemaining: number;
   seed: number;
   employees: Employee[];
+  economy: EconomyState;
+  proposals: Proposal[];
+  factions: Faction[];
+  cultureNorms: CultureNorms;
+  activePolicies: PolicyRuleType[];
 }
 
 export interface StepResult {

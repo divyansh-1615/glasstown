@@ -2,10 +2,18 @@ import { zoneForLocation } from './clock.js';
 import type {
   AgentMemory,
   Employee,
+  PolicyRuleType,
   SubLocationId,
   WorldEvent,
   WorldState,
 } from './types.js';
+
+const VALID_POLICY_TYPES: ReadonlySet<PolicyRuleType> = new Set([
+  'wage_hike',
+  'overtime_cap',
+  'crunch_mandate',
+  'housing_subsidy',
+]);
 
 const VALID_LOCATIONS: ReadonlySet<SubLocationId> = new Set([
   'greenview_apt',
@@ -23,7 +31,10 @@ export type AgentToolName =
   | 'talk_to'
   | 'work_on_task'
   | 'update_relationship'
-  | 'reflect';
+  | 'reflect'
+  | 'propose_policy'
+  | 'vote_on_policy'
+  | 'form_or_join_coalition';
 
 export interface AgentToolCall {
   name: AgentToolName;
@@ -105,6 +116,24 @@ export function applyValidatedToolCall(
   }
 
   if (call.name === 'work_on_task') {
+    if (state.cultureNorms.strikeActive && actor.society === 'greenview') {
+      actor.action = 'break';
+      actor.activity = 'On strike — refusing tasks until fair policy passes';
+      actor.speech = 'No work until Greenview gets a fair deal!';
+      events.push({
+        id: `evt_${state.tick}_tool_${evtIdxStart}`,
+        tick: state.tick,
+        day: state.day,
+        simTimeMinutes: state.simTimeMinutes,
+        type: 'strike',
+        actorId: actor.id,
+        zone: zoneForLocation(actor.location),
+        location: actor.location,
+        summary: `${actor.name} refused work_on_task due to the active Greenview strike.`,
+        isAnomaly: true,
+      });
+      return { accepted: true, events, memories };
+    }
     const effort = String(call.args.effort_level ?? 'normal');
     const note = String(call.args.note ?? 'Working on Daylight').slice(0, 120);
     actor.location = actor.workLocation;
@@ -113,9 +142,13 @@ export function applyValidatedToolCall(
     if (effort === 'high') {
       actor.stats.energy = clamp(actor.stats.energy - 5);
       actor.stats.stress = clamp(actor.stats.stress + 4);
+      state.economy.companyTreasury += 24;
     } else if (effort === 'low') {
       actor.stats.energy = clamp(actor.stats.energy - 1);
       actor.stats.morale = clamp(actor.stats.morale - 1);
+      state.economy.companyTreasury += 8;
+    } else {
+      state.economy.companyTreasury += 16;
     }
     return { accepted: true, events, memories };
   }
@@ -154,6 +187,122 @@ export function applyValidatedToolCall(
       day: state.day,
       importance: 6,
       summary: note,
+    });
+    return { accepted: true, events, memories };
+  }
+
+  if (call.name === 'propose_policy') {
+    const title = String(call.args.title ?? '').slice(0, 80).trim();
+    const ruleType = String(call.args.rule_type ?? '') as PolicyRuleType;
+    const ruleValue = Number(call.args.rule_value ?? 15);
+    if (!title || !VALID_POLICY_TYPES.has(ruleType) || !Number.isFinite(ruleValue)) {
+      return { accepted: false, reason: 'Invalid policy proposal parameters', events, memories };
+    }
+    const proposalId = `prop_${state.tick}_${actor.id}`;
+    state.proposals.push({
+      id: proposalId,
+      proposedBy: actor.id,
+      title,
+      ruleType,
+      ruleValue: Math.round(ruleValue),
+      status: 'open',
+      votesFor: 1,
+      votesAgainst: 0,
+      voterIds: [actor.id],
+      createdDay: state.day,
+    });
+    actor.speech = `I propose: ${title}!`;
+    events.push({
+      id: `evt_${state.tick}_tool_${evtIdxStart}`,
+      tick: state.tick,
+      day: state.day,
+      simTimeMinutes: state.simTimeMinutes,
+      type: 'policy_proposal',
+      actorId: actor.id,
+      zone: zoneForLocation(actor.location),
+      location: actor.location,
+      summary: `${actor.name} proposed policy "${title}" (${ruleType}).`,
+      isAnomaly: false,
+    });
+    return { accepted: true, events, memories };
+  }
+
+  if (call.name === 'vote_on_policy') {
+    const proposalId = String(call.args.proposal_id ?? '');
+    const vote = String(call.args.vote ?? '').toLowerCase();
+    const reason = String(call.args.reason ?? '').slice(0, 120).trim();
+    const prop = state.proposals.find((p) => p.id === proposalId && p.status === 'open');
+    if (!prop || (vote !== 'for' && vote !== 'against')) {
+      return { accepted: false, reason: 'Open proposal not found or invalid vote', events, memories };
+    }
+    if (prop.voterIds.includes(actor.id)) {
+      return { accepted: false, reason: 'Already voted on this proposal', events, memories };
+    }
+    prop.voterIds.push(actor.id);
+    if (vote === 'for') prop.votesFor += 1;
+    else prop.votesAgainst += 1;
+
+    // Majority of 10 employees (>= 4 votes for fast sim cadence, or >= 5 total votes)
+    if (prop.votesFor >= 4) {
+      prop.status = 'passed';
+      if (!state.activePolicies.includes(prop.ruleType)) {
+        state.activePolicies.push(prop.ruleType);
+      }
+      if (prop.ruleType === 'wage_hike' || prop.ruleType === 'housing_subsidy') {
+        state.cultureNorms.strikeActive = false;
+        state.cultureNorms.fairnessIndex = Math.min(1, Number((state.cultureNorms.fairnessIndex + 0.15).toFixed(2)));
+      }
+    } else if (prop.votesAgainst >= 4) {
+      prop.status = 'rejected';
+    }
+
+    actor.speech = `Voted ${vote} on ${prop.title}`;
+    events.push({
+      id: `evt_${state.tick}_tool_${evtIdxStart}`,
+      tick: state.tick,
+      day: state.day,
+      simTimeMinutes: state.simTimeMinutes,
+      type: 'policy_vote',
+      actorId: actor.id,
+      zone: zoneForLocation(actor.location),
+      location: actor.location,
+      summary: `${actor.name} voted ${vote.toUpperCase()} on "${prop.title}"${reason ? ` (${reason})` : ''} [${prop.status}].`,
+      isAnomaly: prop.status === 'passed',
+    });
+    return { accepted: true, events, memories };
+  }
+
+  if (call.name === 'form_or_join_coalition') {
+    const factionName = String(call.args.faction_name ?? '').slice(0, 60).trim();
+    const goal = String(call.args.goal ?? 'Fair pay and sustainable hours').slice(0, 120).trim();
+    if (!factionName) {
+      return { accepted: false, reason: 'Empty faction name', events, memories };
+    }
+    let faction = state.factions.find((f) => f.name.toLowerCase() === factionName.toLowerCase());
+    if (!faction) {
+      faction = {
+        id: `fac_${state.tick}_${actor.id}`,
+        name: factionName,
+        leaderId: actor.id,
+        memberIds: [actor.id],
+        goal,
+      };
+      state.factions.push(faction);
+    } else if (!faction.memberIds.includes(actor.id)) {
+      faction.memberIds.push(actor.id);
+    }
+    actor.speech = `Joining ${faction.name}!`;
+    events.push({
+      id: `evt_${state.tick}_tool_${evtIdxStart}`,
+      tick: state.tick,
+      day: state.day,
+      simTimeMinutes: state.simTimeMinutes,
+      type: 'coalition',
+      actorId: actor.id,
+      zone: zoneForLocation(actor.location),
+      location: actor.location,
+      summary: `${actor.name} organized/joined coalition "${faction.name}" (${faction.memberIds.length} members).`,
+      isAnomaly: false,
     });
     return { accepted: true, events, memories };
   }
