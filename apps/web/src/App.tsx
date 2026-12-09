@@ -9,6 +9,7 @@ import {
 } from '@glasstown/sim';
 import {
   Activity,
+  Eye,
   FastForward,
   Globe,
   Laptop,
@@ -46,6 +47,7 @@ export function App() {
     llmCalls: 0,
   });
   const [selectedId, setSelectedId] = useState<string | null>('nora');
+  const [roofCutaway, setRoofCutaway] = useState<boolean>(true);
   const [playing, setPlaying] = useState<boolean>(true);
   const [speed, setSpeed] = useState<1 | 2 | 5>(1);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -177,6 +179,19 @@ export function App() {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            onClick={() => setRoofCutaway((r) => !r)}
+            title="Toggle Daylight HQ Cutaway Roof"
+            className={`px-2.5 py-1.5 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer border ${
+              roofCutaway
+                ? 'bg-[#CBB28A] text-[#3A2E22] border-[#3A2E22]'
+                : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+            }`}
+          >
+            <Eye className="w-3.5 h-3.5" />
+            HQ Interior
+          </button>
+          <button
+            type="button"
             onClick={() => setPlaying((p) => !p)}
             className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
           >
@@ -220,6 +235,7 @@ export function App() {
           <TownScene
             world={world}
             selectedId={selectedId}
+            roofCutaway={roofCutaway}
             onSelectEmployee={(id) => setSelectedId(id)}
           />
 
