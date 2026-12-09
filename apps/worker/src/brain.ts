@@ -97,6 +97,7 @@ export async function runSelectiveAgentBrain(
   state: WorldState,
   recentMemories: AgentMemory[],
   geminiApiKey?: string,
+  playbookRule?: string,
 ): Promise<BrainResult> {
   const start = Date.now();
   const candidate: Employee =
@@ -145,6 +146,7 @@ export async function runSelectiveAgentBrain(
 Bio: ${candidate.bio}
 Stats: Energy=${candidate.stats.energy}, Stress=${candidate.stats.stress}, Morale=${candidate.stats.morale}, Ambition=${candidate.stats.ambition}.
 Recent memories:\n${memLines || '(none yet)'}
+Learned RLVR Playbook:\n${playbookRule || '(none yet)'}
 Call 1-2 tools to react naturally to the current moment.`,
               },
             ],

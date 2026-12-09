@@ -1,5 +1,6 @@
 import { OrbitControls } from '@react-three/drei';
 import { Canvas } from '@react-three/fiber';
+import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
 import type { WorldState } from '@glasstown/sim';
 import * as THREE from 'three';
 import { Buildings } from './Buildings';
@@ -60,6 +61,10 @@ export function TownScene({
         minDistance={10}
         maxDistance={75}
       />
+      <EffectComposer>
+        <Bloom mipmapBlur luminanceThreshold={0.9} intensity={0.4} />
+        <Vignette darkness={0.35} offset={0.35} />
+      </EffectComposer>
     </Canvas>
   );
 }

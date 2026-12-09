@@ -214,6 +214,68 @@ export function Environment({ phase, weather }: EnvironmentProps) {
       ))}
 
       <RainSystem weather={weather} />
+      <Clouds weather={weather} phase={phase} />
     </>
+  );
+}
+
+function Clouds({ weather, phase }: { weather: WeatherType; phase: TimePhase }) {
+  const groupRef = useRef<THREE.Group>(null);
+  const count = weather === 'heavy_storm' ? 14 : weather === 'light_rain' ? 12 : weather === 'cloudy' ? 10 : 6;
+  const isStorm = weather === 'heavy_storm' || weather === 'light_rain';
+  const cloudColor =
+    phase === 'night'
+      ? isStorm
+        ? '#1e293b'
+        : '#334155'
+      : weather === 'heavy_storm'
+        ? '#475569'
+        : weather === 'light_rain' || weather === 'cloudy'
+          ? '#94a3b8'
+          : phase === 'evening'
+            ? '#fed7aa'
+            : '#f8fafc';
+
+  const clouds = useMemo(
+    () =>
+      Array.from({ length: 14 }, (_, i) => ({
+        x: ((i * 29) % 140) - 70,
+        y: 34 + (i % 4) * 3.5,
+        z: ((i * 23) % 80) - 44,
+        scale: 1.4 + (i % 3) * 0.6,
+        speed: 0.45 + (i % 4) * 0.12,
+      })),
+    [],
+  );
+
+  useFrame((_, delta) => {
+    if (!groupRef.current) return;
+    groupRef.current.children.forEach((child, idx) => {
+      const c = clouds[idx];
+      if (!c) return;
+      child.position.x += c.speed * delta;
+      if (child.position.x > 78) child.position.x = -78;
+    });
+  });
+
+  return (
+    <group ref={groupRef}>
+      {clouds.slice(0, count).map((c, idx) => (
+        <group key={`cloud-${idx}`} position={[c.x, c.y, c.z]} scale={c.scale}>
+          <mesh position={[0, 0, 0]}>
+            <sphereGeometry args={[2.6, 10, 8]} />
+            <meshStandardMaterial color={cloudColor} roughness={0.95} transparent opacity={isStorm ? 0.92 : 0.82} />
+          </mesh>
+          <mesh position={[-2.1, -0.4, 0.3]}>
+            <sphereGeometry args={[1.9, 10, 8]} />
+            <meshStandardMaterial color={cloudColor} roughness={0.95} transparent opacity={isStorm ? 0.92 : 0.82} />
+          </mesh>
+          <mesh position={[2.2, -0.3, -0.2]}>
+            <sphereGeometry args={[2.0, 10, 8]} />
+            <meshStandardMaterial color={cloudColor} roughness={0.95} transparent opacity={isStorm ? 0.92 : 0.82} />
+          </mesh>
+        </group>
+      ))}
+    </group>
   );
 }

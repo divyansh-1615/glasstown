@@ -1,10 +1,11 @@
-import type { AgentMemory, Employee } from '@glasstown/sim';
+import type { AgentMemory, Employee, EmployeePlaybook } from '@glasstown/sim';
 import { X } from 'lucide-react';
 
 interface InspectorPanelProps {
   employee: Employee;
   allEmployees: Employee[];
   memories: AgentMemory[];
+  playbook?: EmployeePlaybook | null;
   onClose: () => void;
   onSelectEmployee: (id: string) => void;
 }
@@ -30,6 +31,7 @@ export function InspectorPanel({
   employee,
   allEmployees,
   memories,
+  playbook,
   onClose,
   onSelectEmployee,
 }: InspectorPanelProps) {
@@ -78,6 +80,25 @@ export function InspectorPanel({
           <StatBar label="Stress" value={employee.stats.stress} color="bg-rose-400" />
           <StatBar label="Morale" value={employee.stats.morale} color="bg-sky-400" />
           <StatBar label="Ambition" value={employee.stats.ambition} color="bg-amber-400" />
+        </div>
+
+        <div className="pt-2 border-t border-slate-800">
+          <div className="text-xs font-semibold text-slate-300 mb-2">
+            RLVR Playbook (Nightly Self-Training)
+          </div>
+          {playbook ? (
+            <div className="p-2.5 rounded-lg bg-indigo-950/40 border border-indigo-500/30 space-y-1.5">
+              <p className="text-xs text-indigo-100 leading-relaxed">{playbook.ruleText}</p>
+              <div className="flex items-center gap-3 text-[11px] font-mono text-indigo-300">
+                <span>Work R: {playbook.avgWorkReward.toFixed(2)}</span>
+                <span>Emo R: {playbook.avgEmotionReward.toFixed(2)}</span>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-slate-500">
+              Awaiting 10:00 PM nightly RLVR reflection cycle.
+            </p>
+          )}
         </div>
 
         <div className="pt-2 border-t border-slate-800">

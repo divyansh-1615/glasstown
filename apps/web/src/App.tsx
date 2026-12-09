@@ -4,11 +4,13 @@ import {
   formatSimTime,
   stepWorld,
   type AgentMemory,
+  type EmployeePlaybook,
   type WorldEvent,
   type WorldState,
 } from '@glasstown/sim';
 import {
   Activity,
+  Download,
   Eye,
   FastForward,
   Globe,
@@ -32,6 +34,9 @@ interface MetricsSummary {
   avgLatencyMs: number;
   totalRejected: number;
   llmCalls: number;
+  avgWorkReward?: number;
+  avgEmotionReward?: number;
+  rlvrSteps?: number;
 }
 
 export function App() {
@@ -39,6 +44,7 @@ export function App() {
   const [world, setWorld] = useState<WorldState>(() => createInitialWorld(42));
   const [events, setEvents] = useState<WorldEvent[]>([]);
   const [memories, setMemories] = useState<AgentMemory[]>([]);
+  const [playbook, setPlaybook] = useState<EmployeePlaybook | null>(null);
   const [metrics, setMetrics] = useState<MetricsSummary>({
     totalRuns: 0,
     totalTokens: 0,
@@ -73,7 +79,14 @@ export function App() {
   useEffect(() => {
     if (mode !== 'live' || !selectedId) return;
     void fetch(`${WORKER_URL}/api/agent/${selectedId}`)
-      .then((r) => (r.ok ? (r.json() as Promise<{ memories: AgentMemory[] }>) : null))
+      .then((r) =>
+        r.ok
+          ? (r.json() as Promise<{
+              memories: AgentMemory[];
+              playbook?: EmployeePlaybook | null;
+            }>)
+          : null,
+      )
       .then((data) => {
         if (data?.memories) {
           setMemories((prev) => {
@@ -81,6 +94,7 @@ export function App() {
             return [...data.memories, ...others];
           });
         }
+        setPlaybook(data?.playbook ?? null);
       })
       .catch(() => {});
   }, [mode, selectedId, world.tick]);
@@ -240,12 +254,25 @@ export function App() {
           />
 
           {/* Backend Telemetry Monitor Bar */}
-          <div className="absolute top-3 left-3 flex items-center gap-3 px-3 py-1.5 rounded-lg bg-slate-900/85 backdrop-blur border border-slate-700/80 text-[11px] font-mono text-slate-300 shadow">
+          <div className="absolute top-3 left-3 flex flex-wrap items-center gap-3 px-3 py-1.5 rounded-lg bg-slate-900/85 backdrop-blur border border-slate-700/80 text-[11px] font-mono text-slate-300 shadow">
             <Activity className="w-3.5 h-3.5 text-emerald-400" />
             <span>Brain Runs: {metrics.totalRuns}</span>
             <span>LLM: {metrics.llmCalls}</span>
             <span>Tokens: {metrics.totalTokens}</span>
-            <span>Rejected: {metrics.totalRejected}</span>
+            <span className="text-indigo-300">
+              Work R: {(metrics.avgWorkReward ?? 0).toFixed(2)}
+            </span>
+            <span className="text-emerald-300">
+              Emo R: {(metrics.avgEmotionReward ?? 0).toFixed(2)}
+            </span>
+            <a
+              href={`${WORKER_URL}/api/rlvr/dataset`}
+              download="glasstown-rlvr.jsonl"
+              className="ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-600/80 hover:bg-indigo-500 text-white font-sans font-semibold transition"
+            >
+              <Download className="w-3 h-3" />
+              Export RLVR (.jsonl)
+            </a>
           </div>
 
           {/* Quick Roster Strip */}
@@ -272,6 +299,7 @@ export function App() {
             employee={selectedEmployee}
             allEmployees={world.employees}
             memories={memories}
+            playbook={mode === 'live' ? playbook : null}
             onClose={() => setSelectedId(null)}
             onSelectEmployee={(id) => setSelectedId(id)}
           />

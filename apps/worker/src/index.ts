@@ -1,8 +1,12 @@
 import {
+  computeStepRewards,
   createInitialWorld,
+  runNightlySelfTraining,
   stepWorld,
   type AgentMemory,
   type AgentMetric,
+  type EmployeePlaybook,
+  type RlvrStepRecord,
   type WorldEvent,
   type WorldState,
 } from '@glasstown/sim';
@@ -90,6 +94,18 @@ async function getRecentMemories(
   return results;
 }
 
+async function getPlaybook(db: D1Database, employeeId: string): Promise<EmployeePlaybook | null> {
+  return db
+    .prepare(
+      `SELECT employee_id as employeeId, rule_text as ruleText,
+              avg_work_reward as avgWorkReward, avg_emotion_reward as avgEmotionReward,
+              updated_tick as updatedTick
+       FROM employee_playbooks WHERE employee_id = ?`,
+    )
+    .bind(employeeId)
+    .first<EmployeePlaybook>();
+}
+
 async function getMetricsSummary(db: D1Database) {
   const summary = await db
     .prepare(
@@ -109,6 +125,16 @@ async function getMetricsSummary(db: D1Database) {
       llmCalls: number;
     }>();
 
+  const rlvr = await db
+    .prepare(
+      `SELECT
+         COUNT(*) as totalSteps,
+         COALESCE(ROUND(AVG(work_reward), 2), 0) as avgWorkReward,
+         COALESCE(ROUND(AVG(emotion_reward), 2), 0) as avgEmotionReward
+       FROM rlvr_trajectories`,
+    )
+    .first<{ totalSteps: number; avgWorkReward: number; avgEmotionReward: number }>();
+
   const { results: recent } = await db
     .prepare(
       `SELECT id, tick, agent_id as agentId, provider, tokens_used as tokensUsed,
@@ -119,12 +145,17 @@ async function getMetricsSummary(db: D1Database) {
     .all<AgentMetric>();
 
   return {
-    summary: summary ?? {
-      totalRuns: 0,
-      totalTokens: 0,
-      avgLatencyMs: 0,
-      totalRejected: 0,
-      llmCalls: 0,
+    summary: {
+      ...(summary ?? {
+        totalRuns: 0,
+        totalTokens: 0,
+        avgLatencyMs: 0,
+        totalRejected: 0,
+        llmCalls: 0,
+      }),
+      avgWorkReward: rlvr?.avgWorkReward ?? 0,
+      avgEmotionReward: rlvr?.avgEmotionReward ?? 0,
+      rlvrSteps: rlvr?.totalSteps ?? 0,
     },
     recent,
   };
@@ -142,10 +173,42 @@ async function advanceAndPersist(env: Env): Promise<{ state: WorldState; events:
 
   if (hasAnomaly || state.tick % 4 === 0) {
     const recentMems = await getRecentMemories(env.DB, undefined, 25);
-    const brainRes = await runSelectiveAgentBrain(state, recentMems, env.GEMINI_API_KEY);
+    const candidate = [...state.employees].sort((a, b) => b.stats.stress - a.stats.stress)[0];
+    const pb = candidate ? await getPlaybook(env.DB, candidate.id) : null;
+    const brainRes = await runSelectiveAgentBrain(
+      state,
+      recentMems,
+      env.GEMINI_API_KEY,
+      pb?.ruleText,
+    );
     events.push(...brainRes.events);
     memories.push(...brainRes.memories);
     metric = brainRes.metric;
+  }
+
+  const rlvrRecords = computeStepRewards(current, state, events);
+  let playbooks: EmployeePlaybook[] = [];
+
+  // Nightly Self-Training at 10:00 PM (1320 mins)
+  if (state.simTimeMinutes === 1320) {
+    const { results: dayRows } = await env.DB
+      .prepare(
+        `SELECT id, tick, day, agent_id as agentId, action,
+                work_reward as workReward, emotion_reward as emotionReward,
+                total_reward as totalReward, verdict, state_json as stateJson
+         FROM rlvr_trajectories WHERE day = ?`,
+      )
+      .bind(state.day)
+      .all<RlvrStepRecord & { stateJson: string }>();
+
+    const parsedDay: RlvrStepRecord[] = [
+      ...dayRows.map((r) => ({
+        ...r,
+        stateSummary: JSON.parse(r.stateJson) as RlvrStepRecord['stateSummary'],
+      })),
+      ...rlvrRecords,
+    ];
+    playbooks = runNightlySelfTraining(state, parsedDay);
   }
 
   const stmts: D1PreparedStatement[] = [
@@ -201,6 +264,41 @@ async function advanceAndPersist(env: Env): Promise<{ state: WorldState; events:
     );
   }
 
+  for (const rec of rlvrRecords) {
+    stmts.push(
+      env.DB
+        .prepare(
+          `INSERT OR IGNORE INTO rlvr_trajectories
+           (id, tick, day, agent_id, action, work_reward, emotion_reward, total_reward, verdict, state_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          rec.id,
+          rec.tick,
+          rec.day,
+          rec.agentId,
+          rec.action,
+          rec.workReward,
+          rec.emotionReward,
+          rec.totalReward,
+          rec.verdict,
+          JSON.stringify(rec.stateSummary),
+        ),
+    );
+  }
+
+  for (const pb of playbooks) {
+    stmts.push(
+      env.DB
+        .prepare(
+          `INSERT OR REPLACE INTO employee_playbooks
+           (employee_id, rule_text, avg_work_reward, avg_emotion_reward, updated_tick)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .bind(pb.employeeId, pb.ruleText, pb.avgWorkReward, pb.avgEmotionReward, pb.updatedTick),
+    );
+  }
+
   if (metric) {
     stmts.push(
       env.DB
@@ -249,20 +347,67 @@ export default {
 
     if (url.pathname.startsWith('/api/agent/') && request.method === 'GET') {
       const id = url.pathname.slice('/api/agent/'.length).trim();
-      const [state, memories] = await Promise.all([
+      const [state, memories, playbook] = await Promise.all([
         getLatestState(env.DB),
         getRecentMemories(env.DB, id, 15),
+        getPlaybook(env.DB, id),
       ]);
       const employee = state.employees.find((e) => e.id === id);
       if (!employee) {
         return json({ error: 'Employee not found' }, 404);
       }
-      return json({ employee, memories });
+      return json({ employee, memories, playbook });
     }
 
     if (url.pathname === '/api/metrics' && request.method === 'GET') {
       const metrics = await getMetricsSummary(env.DB);
       return json(metrics);
+    }
+
+    if (url.pathname === '/api/rlvr/dataset' && request.method === 'GET') {
+      const { results } = await env.DB
+        .prepare(
+          `SELECT tick, day, agent_id, action, work_reward, emotion_reward, total_reward, verdict, state_json
+           FROM rlvr_trajectories ORDER BY tick DESC LIMIT 1000`,
+        )
+        .all<{
+          tick: number;
+          day: number;
+          agent_id: string;
+          action: string;
+          work_reward: number;
+          emotion_reward: number;
+          total_reward: number;
+          verdict: string;
+          state_json: string;
+        }>();
+
+      const lines = results
+        .map((r) =>
+          JSON.stringify({
+            tick: r.tick,
+            day: r.day,
+            agent_id: r.agent_id,
+            state: JSON.parse(r.state_json),
+            action: r.action,
+            rewards: {
+              work: r.work_reward,
+              emotion: r.emotion_reward,
+              total: r.total_reward,
+            },
+            verdict: r.verdict,
+          }),
+        )
+        .join('\n');
+
+      return new Response(lines, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/x-ndjson',
+          'Content-Disposition': 'attachment; filename="glasstown-rlvr-dataset.jsonl"',
+          ...CORS_HEADERS,
+        },
+      });
     }
 
     if (url.pathname === '/api/events' && request.method === 'GET') {

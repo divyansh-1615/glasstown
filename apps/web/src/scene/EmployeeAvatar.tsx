@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import type { Employee } from '@glasstown/sim';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { createOverallsTexture, createPlaidTexture } from '../utils/textures';
 import { getEmployeeTargetPosition } from './coordinates';
 
 interface EmployeeAvatarProps {
@@ -12,18 +13,31 @@ interface EmployeeAvatarProps {
   onSelect: () => void;
 }
 
-const OUTFIT_COLORS: Record<string, { torso: string; hair: string; pants: string }> = {
-  alex: { torso: '#24344D', hair: '#2c221e', pants: '#1f2937' },
-  claire: { torso: '#3D424A', hair: '#4a3525', pants: '#1e293b' },
-  julian: { torso: '#7C3A3A', hair: '#1c1917', pants: '#27272a' },
-  sam: { torso: '#C89B3C', hair: '#3b2f2f', pants: '#334155' },
-  nora: { torso: '#3E5238', hair: '#18181b', pants: '#1f2937' },
-  maya: { torso: '#2E7D7B', hair: '#292524', pants: '#312e81' },
-  tessa: { torso: '#456485', hair: '#573b26', pants: '#1e293b' },
-  daniel: { torso: '#6B7280', hair: '#1c1917', pants: '#262626' },
-  leo: { torso: '#C94A4A', hair: '#451a03', pants: '#1e3a8a' },
-  ben: { torso: '#D6A828', hair: '#71717a', pants: '#3f6212' },
+const OUTFIT_COLORS: Record<string, { overalls: string; hair: string }> = {
+  alex: { overalls: '#2563eb', hair: '#2c221e' },
+  claire: { overalls: '#0284c7', hair: '#4a3525' },
+  julian: { overalls: '#d97706', hair: '#1c1917' },
+  sam: { overalls: '#16a34a', hair: '#3b2f2f' },
+  nora: { overalls: '#0d9488', hair: '#18181b' },
+  maya: { overalls: '#db2777', hair: '#292524' },
+  tessa: { overalls: '#dc2626', hair: '#573b26' },
+  daniel: { overalls: '#4f46e5', hair: '#1c1917' },
+  leo: { overalls: '#ea580c', hair: '#451a03' },
+  ben: { overalls: '#eab308', hair: '#71717a' },
 };
+
+const HEADGEAR = [
+  'cap_red',
+  'hardhat_yellow',
+  'headband_white',
+  'hair_dark',
+  'glasses',
+  'cap_blue',
+  'hair_dark',
+  'hardhat_yellow',
+  'hair_dark',
+  'cap_red',
+] as const;
 
 export function EmployeeAvatar({
   employee,
@@ -32,16 +46,24 @@ export function EmployeeAvatar({
   onSelect,
 }: EmployeeAvatarProps) {
   const groupRef = useRef<THREE.Group>(null);
-  const leftLegRef = useRef<THREE.Mesh>(null);
-  const rightLegRef = useRef<THREE.Mesh>(null);
-  const leftArmRef = useRef<THREE.Mesh>(null);
-  const rightArmRef = useRef<THREE.Mesh>(null);
+  const bodyRef = useRef<THREE.Group>(null);
+  const leftLegRef = useRef<THREE.Group>(null);
+  const rightLegRef = useRef<THREE.Group>(null);
+  const leftArmRef = useRef<THREE.Group>(null);
+  const rightArmRef = useRef<THREE.Group>(null);
 
   const outfit = OUTFIT_COLORS[employee.id] ?? {
-    torso: employee.color,
+    overalls: employee.color,
     hair: '#292524',
-    pants: '#1f2937',
   };
+
+  const plaidTex = useMemo(() => createPlaidTexture('#e2e8f0', '#475569'), []);
+  const overallsTex = useMemo(() => createOverallsTexture(outfit.overalls), [outfit.overalls]);
+  const headgear = HEADGEAR[index % HEADGEAR.length];
+  const isRagdoll =
+    employee.burnoutDays > 0 || (employee.action === 'resting' && employee.stats.energy < 22);
+  const isTired = employee.stats.energy < 30;
+  const isStressed = employee.stats.stress > 75;
 
   const target = useMemo(
     () => new THREE.Vector3(...getEmployeeTargetPosition(employee.location, index)),
@@ -54,28 +76,40 @@ export function EmployeeAvatar({
     const dist = pos.distanceTo(target);
     const t = state.clock.elapsedTime;
 
-    if (dist > 0.12) {
-      // Smoothly walk & face target
+    if (dist > 0.14) {
       const dir = target.clone().sub(pos);
       const angle = Math.atan2(dir.x, dir.z);
       groupRef.current.rotation.y = angle;
       pos.lerp(target, Math.min(1, delta * 2.8));
-      pos.y = Math.abs(Math.sin(t * 10)) * 0.1;
+      pos.y = Math.abs(Math.sin(t * 10)) * 0.12;
 
-      const swing = Math.sin(t * 10) * 0.55;
+      const swing = Math.sin(t * 10) * 0.6;
       if (leftLegRef.current) leftLegRef.current.rotation.x = swing;
       if (rightLegRef.current) rightLegRef.current.rotation.x = -swing;
-      if (leftArmRef.current) leftArmRef.current.rotation.x = -swing * 0.7;
-      if (rightArmRef.current) rightArmRef.current.rotation.x = swing * 0.7;
+      if (leftArmRef.current) leftArmRef.current.rotation.x = -swing * 0.75;
+      if (rightArmRef.current) rightArmRef.current.rotation.x = swing * 0.75;
     } else {
       pos.y = 0;
-      // Typing / idle animation
       const isWorking = employee.action === 'working' || employee.action === 'working_late';
-      const armBob = isWorking ? Math.sin(t * 14 + index) * 0.18 - 0.5 : Math.sin(t * 2 + index) * 0.05;
+      const armBob = isWorking
+        ? Math.sin(t * 14 + index) * 0.18 - 0.45
+        : Math.sin(t * 2 + index) * 0.04;
       if (leftLegRef.current) leftLegRef.current.rotation.x = 0;
       if (rightLegRef.current) rightLegRef.current.rotation.x = 0;
       if (leftArmRef.current) leftArmRef.current.rotation.x = armBob;
       if (rightArmRef.current) rightArmRef.current.rotation.x = -armBob * (isWorking ? -1 : 1);
+    }
+
+    if (bodyRef.current) {
+      if (isRagdoll) {
+        bodyRef.current.rotation.x = THREE.MathUtils.lerp(bodyRef.current.rotation.x, Math.PI / 2.2, delta * 5);
+        bodyRef.current.position.y = THREE.MathUtils.lerp(bodyRef.current.position.y, 0.25, delta * 5);
+      } else {
+        const targetPitch = isTired ? 0.26 : employee.action === 'working' ? 0.12 : 0;
+        bodyRef.current.rotation.x = THREE.MathUtils.lerp(bodyRef.current.rotation.x, targetPitch, delta * 6);
+        bodyRef.current.position.y = THREE.MathUtils.lerp(bodyRef.current.position.y, 0, delta * 6);
+        bodyRef.current.rotation.z = isStressed ? Math.sin(t * 28 + index) * 0.025 : 0;
+      }
     }
   });
 
@@ -90,72 +124,223 @@ export function EmployeeAvatar({
     >
       {selected && (
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.04, 0]}>
-          <ringGeometry args={[0.52, 0.68, 24]} />
+          <ringGeometry args={[0.56, 0.74, 24]} />
           <meshBasicMaterial color="#facc15" />
         </mesh>
       )}
 
-      {/* Legs */}
-      <mesh ref={leftLegRef} position={[-0.14, 0.3, 0]} castShadow>
-        <cylinderGeometry args={[0.09, 0.08, 0.55, 8]} />
-        <meshStandardMaterial color={outfit.pants} roughness={0.9} />
-      </mesh>
-      <mesh ref={rightLegRef} position={[0.14, 0.3, 0]} castShadow>
-        <cylinderGeometry args={[0.09, 0.08, 0.55, 8]} />
-        <meshStandardMaterial color={outfit.pants} roughness={0.9} />
-      </mesh>
+      <group ref={bodyRef}>
+        {/* Chunky Legs & Boots */}
+        <group ref={leftLegRef} position={[-0.15, 0.4, 0]}>
+          <mesh position={[0, -0.14, 0]} castShadow>
+            <boxGeometry args={[0.2, 0.36, 0.2]} />
+            <meshStandardMaterial map={overallsTex} roughness={0.8} />
+          </mesh>
+          <mesh position={[0, -0.34, 0.04]} castShadow>
+            <boxGeometry args={[0.22, 0.12, 0.28]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.85} />
+          </mesh>
+        </group>
+        <group ref={rightLegRef} position={[0.15, 0.4, 0]}>
+          <mesh position={[0, -0.14, 0]} castShadow>
+            <boxGeometry args={[0.2, 0.36, 0.2]} />
+            <meshStandardMaterial map={overallsTex} roughness={0.8} />
+          </mesh>
+          <mesh position={[0, -0.34, 0.04]} castShadow>
+            <boxGeometry args={[0.22, 0.12, 0.28]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.85} />
+          </mesh>
+        </group>
 
-      {/* Rounded Capsule Torso */}
-      <mesh position={[0, 0.85, 0]} castShadow>
-        <capsuleGeometry args={[0.25, 0.42, 6, 12]} />
-        <meshStandardMaterial color={outfit.torso} roughness={0.85} />
-      </mesh>
+        {/* Plaid Shirt Torso */}
+        <mesh position={[0, 0.88, 0]} castShadow>
+          <boxGeometry args={[0.52, 0.44, 0.36]} />
+          <meshStandardMaterial map={plaidTex} roughness={0.85} />
+        </mesh>
 
-      {/* Arms */}
-      <mesh ref={leftArmRef} position={[-0.33, 0.88, 0]} castShadow>
-        <cylinderGeometry args={[0.075, 0.07, 0.48, 8]} />
-        <meshStandardMaterial color={outfit.torso} roughness={0.85} />
-      </mesh>
-      <mesh ref={rightArmRef} position={[0.33, 0.88, 0]} castShadow>
-        <cylinderGeometry args={[0.075, 0.07, 0.48, 8]} />
-        <meshStandardMaterial color={outfit.torso} roughness={0.85} />
-      </mesh>
+        {/* Textured Overalls Lower Torso & Bib + Dark Outline */}
+        <mesh position={[0, 0.65, 0]} castShadow>
+          <boxGeometry args={[0.55, 0.38, 0.38]} />
+          <meshStandardMaterial map={overallsTex} roughness={0.75} />
+        </mesh>
+        <mesh position={[0, 0.74, 0]}>
+          <boxGeometry args={[0.59, 0.62, 0.42]} />
+          <meshBasicMaterial color="#0f172a" side={THREE.BackSide} />
+        </mesh>
+        <mesh position={[0, 0.9, 0.19]} castShadow>
+          <boxGeometry args={[0.32, 0.26, 0.04]} />
+          <meshStandardMaterial map={overallsTex} roughness={0.75} />
+        </mesh>
 
-      {/* Rounded Head + Hair + Eyes */}
-      <mesh position={[0, 1.42, 0]} castShadow>
-        <sphereGeometry args={[0.24, 14, 14]} />
-        <meshStandardMaterial color="#f3c69f" roughness={0.85} />
-      </mesh>
-      <mesh position={[0, 1.54, -0.04]} castShadow>
-        <sphereGeometry args={[0.23, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.6]} />
-        <meshStandardMaterial color={outfit.hair} roughness={0.9} />
-      </mesh>
-      {/* Eyes */}
-      <mesh position={[-0.08, 1.44, 0.21]}>
-        <sphereGeometry args={[0.03, 6, 6]} />
-        <meshBasicMaterial color="#1e293b" />
-      </mesh>
-      <mesh position={[0.08, 1.44, 0.21]}>
-        <sphereGeometry args={[0.03, 6, 6]} />
-        <meshBasicMaterial color="#1e293b" />
-      </mesh>
+        {/* Chunky Arms + Yellow Work Gloves */}
+        <group ref={leftArmRef} position={[-0.34, 0.98, 0]}>
+          <mesh position={[0, -0.18, 0]} castShadow>
+            <boxGeometry args={[0.16, 0.34, 0.16]} />
+            <meshStandardMaterial map={plaidTex} roughness={0.85} />
+          </mesh>
+          <mesh position={[0, -0.37, 0]} castShadow>
+            <sphereGeometry args={[0.11, 8, 8]} />
+            <meshStandardMaterial color="#eab308" roughness={0.7} />
+          </mesh>
+        </group>
+        <group ref={rightArmRef} position={[0.34, 0.98, 0]}>
+          <mesh position={[0, -0.18, 0]} castShadow>
+            <boxGeometry args={[0.16, 0.34, 0.16]} />
+            <meshStandardMaterial map={plaidTex} roughness={0.85} />
+          </mesh>
+          <mesh position={[0, -0.37, 0]} castShadow>
+            <sphereGeometry args={[0.11, 8, 8]} />
+            <meshStandardMaterial color="#eab308" roughness={0.7} />
+          </mesh>
+        </group>
 
-      {/* Floating Nametag & Speech Bubble */}
-      <Html position={[0, 1.95, 0]} center distanceFactor={14}>
+        {/* Chunky Head + Dark Outline + Facial Details */}
+        <group position={[0, 1.36, 0]}>
+          <mesh castShadow>
+            <sphereGeometry args={[0.27, 12, 12]} />
+            <meshStandardMaterial color="#f5cba7" roughness={0.75} />
+          </mesh>
+          <mesh>
+            <sphereGeometry args={[0.29, 12, 12]} />
+            <meshBasicMaterial color="#0f172a" side={THREE.BackSide} />
+          </mesh>
+
+          {/* Eyes & Eyebrows */}
+          <mesh position={[-0.085, 0.03, 0.25]}>
+            <sphereGeometry args={[0.032, 6, 6]} />
+            <meshBasicMaterial color="#0f172a" />
+          </mesh>
+          <mesh position={[0.085, 0.03, 0.25]}>
+            <sphereGeometry args={[0.032, 6, 6]} />
+            <meshBasicMaterial color="#0f172a" />
+          </mesh>
+          <mesh position={[-0.085, 0.09, 0.25]} rotation={[0, 0, isStressed ? -0.35 : 0]}>
+            <boxGeometry args={[0.075, 0.022, 0.02]} />
+            <meshStandardMaterial color={isStressed ? '#991b1b' : '#1e293b'} />
+          </mesh>
+          <mesh position={[0.085, 0.09, 0.25]} rotation={[0, 0, isStressed ? 0.35 : 0]}>
+            <boxGeometry args={[0.075, 0.022, 0.02]} />
+            <meshStandardMaterial color={isStressed ? '#991b1b' : '#1e293b'} />
+          </mesh>
+
+          {/* Headgear */}
+          {(headgear === 'cap_red' || headgear === 'cap_blue') && (
+            <group position={[0, 0.12, 0]}>
+              <mesh castShadow>
+                <sphereGeometry args={[0.28, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2]} />
+                <meshStandardMaterial color={headgear === 'cap_red' ? '#dc2626' : '#2563eb'} />
+              </mesh>
+              <mesh position={[0, 0.01, 0.22]} castShadow>
+                <boxGeometry args={[0.32, 0.05, 0.2]} />
+                <meshStandardMaterial color={headgear === 'cap_red' ? '#dc2626' : '#2563eb'} />
+              </mesh>
+            </group>
+          )}
+          {headgear === 'hardhat_yellow' && (
+            <group position={[0, 0.12, 0]}>
+              <mesh castShadow>
+                <sphereGeometry args={[0.285, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2]} />
+                <meshStandardMaterial color="#facc15" roughness={0.5} />
+              </mesh>
+              <mesh castShadow>
+                <cylinderGeometry args={[0.31, 0.31, 0.04, 12]} />
+                <meshStandardMaterial color="#facc15" roughness={0.5} />
+              </mesh>
+            </group>
+          )}
+          {headgear === 'headband_white' && (
+            <mesh position={[0, 0.1, 0]} castShadow>
+              <cylinderGeometry args={[0.28, 0.28, 0.08, 12]} />
+              <meshStandardMaterial color="#f8fafc" />
+            </mesh>
+          )}
+          {headgear === 'hair_dark' && (
+            <mesh position={[0, 0.11, -0.02]} castShadow>
+              <sphereGeometry args={[0.28, 10, 8, 0, Math.PI * 2, 0, Math.PI / 1.8]} />
+              <meshStandardMaterial color={outfit.hair} roughness={0.9} />
+            </mesh>
+          )}
+          {(headgear === 'glasses' || employee.id === 'claire') && (
+            <group position={[0, 0.03, 0.26]}>
+              <mesh position={[-0.085, 0, 0]}>
+                <boxGeometry args={[0.11, 0.075, 0.02]} />
+                <meshStandardMaterial color="#0f172a" />
+              </mesh>
+              <mesh position={[0.085, 0, 0]}>
+                <boxGeometry args={[0.11, 0.075, 0.02]} />
+                <meshStandardMaterial color="#0f172a" />
+              </mesh>
+            </group>
+          )}
+          {employee.id === 'maya' && (
+            <mesh position={[0, 0.26, -0.14]} castShadow>
+              <sphereGeometry args={[0.12, 8, 8]} />
+              <meshStandardMaterial color={outfit.hair} roughness={0.9} />
+            </mesh>
+          )}
+        </group>
+
+        {/* Distinct Character Accessories */}
+        {employee.id === 'alex' && (
+          <group>
+            {/* Tie & Wristwatch */}
+            <mesh position={[0, 0.88, 0.215]}>
+              <boxGeometry args={[0.07, 0.26, 0.03]} />
+              <meshStandardMaterial color="#dc2626" roughness={0.5} />
+            </mesh>
+            <mesh position={[-0.34, 0.68, 0]}>
+              <boxGeometry args={[0.18, 0.05, 0.18]} />
+              <meshStandardMaterial color="#facc15" metalness={0.6} roughness={0.3} />
+            </mesh>
+          </group>
+        )}
+        {employee.id === 'claire' && (
+          <mesh position={[0.38, 0.62, 0.16]} rotation={[0.4, 0, 0]} castShadow>
+            <boxGeometry args={[0.24, 0.03, 0.32]} />
+            <meshStandardMaterial color="#38bdf8" emissive="#0284c7" emissiveIntensity={0.4} />
+          </mesh>
+        )}
+        {employee.id === 'nora' && (
+          <mesh position={[0, 1.12, 0.04]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.17, 0.035, 6, 12]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.4} />
+          </mesh>
+        )}
+        {employee.id === 'maya' && (
+          <mesh position={[-0.36, 0.62, 0.16]} rotation={[0.3, 0, 0]} castShadow>
+            <boxGeometry args={[0.22, 0.04, 0.28]} />
+            <meshStandardMaterial color="#fef08a" roughness={0.8} />
+          </mesh>
+        )}
+        {(employee.id === 'daniel' || employee.id === 'leo') && (
+          <mesh position={[0, 0.82, -0.24]} castShadow>
+            <boxGeometry args={[0.36, 0.42, 0.18]} />
+            <meshStandardMaterial color={employee.id === 'daniel' ? '#312e81' : '#9a3412'} roughness={0.85} />
+          </mesh>
+        )}
+        {employee.id === 'ben' && (
+          <mesh position={[0.35, 0.64, 0.22]} castShadow>
+            <boxGeometry args={[0.28, 0.22, 0.28]} />
+            <meshStandardMaterial color="#b45309" roughness={0.85} />
+          </mesh>
+        )}
+      </group>
+
+      {/* Floating Nameplate & Speech Bubble */}
+      <Html position={[0, 2.05, 0]} center distanceFactor={24}>
         <div className="flex flex-col items-center gap-1 pointer-events-auto">
           {employee.speech && (
-            <div className="max-w-[190px] px-2.5 py-1 rounded-lg bg-white text-stone-900 text-[10px] font-semibold shadow-md border border-stone-300 leading-tight text-center">
+            <div className="max-w-[180px] px-2.5 py-1 rounded-lg bg-white text-slate-900 text-[10px] font-medium shadow-md border border-slate-200 leading-tight text-center">
               “{employee.speech}”
             </div>
           )}
           <button
             type="button"
             onClick={onSelect}
-            style={{ textShadow: '0 1px 3px rgba(0,0,0,0.9)' }}
-            className={`px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap cursor-pointer transition ${
+            className={`px-2 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap shadow cursor-pointer transition ${
               selected
-                ? 'bg-amber-300 text-stone-950 ring-2 ring-white shadow'
-                : 'bg-stone-900/75 text-white hover:bg-stone-800'
+                ? 'bg-amber-400 text-slate-950 ring-2 ring-white'
+                : 'bg-slate-950/85 text-white hover:bg-slate-800 border border-white/20'
             }`}
           >
             {employee.name}

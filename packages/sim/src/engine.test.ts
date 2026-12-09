@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createInitialWorld, runSimulation, stepWorld } from './engine.js';
+import { computeStepRewards, runNightlySelfTraining } from './rlvr.js';
 
 test('initial world has 10 neutral-named Daylight employees', () => {
   const world = createInitialWorld(42);
@@ -60,4 +61,19 @@ test('heavy storm penalizes Greenview commuters more than Crestwood execs', () =
     danielAfter - danielBefore > alexAfter - alexBefore,
     'Greenview walker should gain more storm stress than Crestwood exec',
   );
+});
+
+test('RLVR verifiers and nightly self-training produce bounded 0..1 rewards and playbooks', () => {
+  const before = createInitialWorld(42);
+  const res = stepWorld(before, 15);
+  const records = computeStepRewards(before, res.state, res.events);
+  assert.equal(records.length, 10);
+  for (const r of records) {
+    assert.ok(r.workReward >= 0 && r.workReward <= 1);
+    assert.ok(r.emotionReward >= 0 && r.emotionReward <= 1);
+    assert.ok(r.totalReward >= 0 && r.totalReward <= 1);
+  }
+  const playbooks = runNightlySelfTraining(res.state, records);
+  assert.equal(playbooks.length, 10);
+  assert.ok(playbooks[0].ruleText.length > 10);
 });
