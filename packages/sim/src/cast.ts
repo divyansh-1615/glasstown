@@ -1,0 +1,167 @@
+import type { Employee } from './types.js';
+
+interface CastSeed extends Omit<Employee, 'trust' | 'location' | 'activity' | 'workingLate' | 'burnoutDays'> {
+  trustOverrides?: Record<string, number>;
+}
+
+const CAST_SEEDS: CastSeed[] = [
+  {
+    id: 'alex',
+    name: 'Alex',
+    role: 'CEO & Founder',
+    society: 'crestwood',
+    homeLocation: 'crestwood_villa',
+    workLocation: 'hq_corner_office',
+    color: '#6366f1',
+    bio: 'High energy, persuasive, pushes tight deadlines to keep investors happy.',
+    stats: { energy: 85, stress: 42, morale: 78, ambition: 95 },
+    skill: 82,
+    trustOverrides: { claire: 78, julian: 74, nora: 70, ben: 55 },
+  },
+  {
+    id: 'claire',
+    name: 'Claire',
+    role: 'VP of Engineering',
+    society: 'crestwood',
+    homeLocation: 'crestwood_villa',
+    workLocation: 'hq_meeting_room',
+    color: '#0ea5e9',
+    bio: 'Calm, fair, practical; tries to shield engineers from last-minute ideas.',
+    stats: { energy: 80, stress: 48, morale: 72, ambition: 74 },
+    skill: 88,
+    trustOverrides: { alex: 70, nora: 86, tessa: 80, julian: 54 },
+  },
+  {
+    id: 'julian',
+    name: 'Julian',
+    role: 'Head of Product',
+    society: 'crestwood',
+    homeLocation: 'crestwood_villa',
+    workLocation: 'hq_meeting_room',
+    color: '#f59e0b',
+    bio: 'Smooth talker, ambitious, loves taking credit for launches and avoids blame.',
+    stats: { energy: 82, stress: 45, morale: 75, ambition: 92 },
+    skill: 72,
+    trustOverrides: { alex: 82, maya: 48, tessa: 45, daniel: 62 },
+  },
+  {
+    id: 'sam',
+    name: 'Sam',
+    role: 'HR & Culture Lead',
+    society: 'greenview',
+    homeLocation: 'greenview_apt',
+    workLocation: 'hq_open_floor',
+    color: '#10b981',
+    bio: 'Warm and observant; wants people happy, but stuck enforcing top-down rules.',
+    stats: { energy: 78, stress: 40, morale: 70, ambition: 60 },
+    skill: 76,
+    trustOverrides: { ben: 84, nora: 76, maya: 78, alex: 58 },
+  },
+  {
+    id: 'nora',
+    name: 'Nora',
+    role: 'Senior Backend Dev',
+    society: 'greenview',
+    homeLocation: 'greenview_apt',
+    workLocation: 'hq_open_floor',
+    color: '#14b8a6',
+    bio: 'Quiet, brilliant, fixes everyone’s messes; high risk of silent burnout.',
+    stats: { energy: 72, stress: 58, morale: 64, ambition: 65 },
+    skill: 94,
+    trustOverrides: { claire: 82, leo: 84, tessa: 80, julian: 44 },
+  },
+  {
+    id: 'maya',
+    name: 'Maya',
+    role: 'Senior Designer',
+    society: 'greenview',
+    homeLocation: 'greenview_apt',
+    workLocation: 'hq_open_floor',
+    color: '#ec4899',
+    bio: 'Creative and vocal; pushes back when Julian asks for rushed or ugly work.',
+    stats: { energy: 76, stress: 46, morale: 70, ambition: 72 },
+    skill: 86,
+    trustOverrides: { julian: 42, nora: 78, sam: 76, tessa: 76 },
+  },
+  {
+    id: 'tessa',
+    name: 'Tessa',
+    role: 'QA & Release Lead',
+    society: 'greenview',
+    homeLocation: 'greenview_apt',
+    workLocation: 'hq_open_floor',
+    color: '#ef4444',
+    bio: 'Sharp and blunt; catches critical bugs right before launch.',
+    stats: { energy: 75, stress: 52, morale: 66, ambition: 68 },
+    skill: 87,
+    trustOverrides: { nora: 82, claire: 78, julian: 40, alex: 52 },
+  },
+  {
+    id: 'daniel',
+    name: 'Daniel',
+    role: 'Mid-Level Engineer',
+    society: 'greenview',
+    homeLocation: 'greenview_apt',
+    workLocation: 'hq_open_floor',
+    color: '#3b82f6',
+    bio: 'Hardworking, eager for a promotion, says "yes" to extra work even when tired.',
+    stats: { energy: 74, stress: 50, morale: 72, ambition: 86 },
+    skill: 75,
+    trustOverrides: { nora: 80, julian: 64, alex: 72, ben: 74 },
+  },
+  {
+    id: 'leo',
+    name: 'Leo',
+    role: 'Junior Frontend Dev',
+    society: 'greenview',
+    homeLocation: 'greenview_apt',
+    workLocation: 'hq_open_floor',
+    color: '#8b5cf6',
+    bio: 'Fresh out of school, anxious, looks up to Nora, easily pulled into office politics.',
+    stats: { energy: 80, stress: 44, morale: 74, ambition: 76 },
+    skill: 58,
+    trustOverrides: { nora: 88, daniel: 76, ben: 78, julian: 58 },
+  },
+  {
+    id: 'ben',
+    name: 'Ben',
+    role: 'Office Assistant',
+    society: 'greenview',
+    homeLocation: 'greenview_apt',
+    workLocation: 'hq_pantry',
+    color: '#f97316',
+    bio: 'Here since day one; runs the pantry, handles deliveries, and overhears everything.',
+    stats: { energy: 78, stress: 32, morale: 74, ambition: 40 },
+    skill: 70,
+    trustOverrides: { sam: 84, leo: 80, daniel: 78, nora: 78, alex: 50, julian: 42 },
+  },
+];
+
+export function createInitialEmployees(): Employee[] {
+  const ids = CAST_SEEDS.map((c) => c.id);
+  return CAST_SEEDS.map((seed) => {
+    const trust: Record<string, number> = {};
+    for (const otherId of ids) {
+      if (otherId === seed.id) continue;
+      const base = seed.society === CAST_SEEDS.find((o) => o.id === otherId)?.society ? 68 : 56;
+      trust[otherId] = seed.trustOverrides?.[otherId] ?? base;
+    }
+    return {
+      id: seed.id,
+      name: seed.name,
+      role: seed.role,
+      society: seed.society,
+      homeLocation: seed.homeLocation,
+      workLocation: seed.workLocation,
+      color: seed.color,
+      bio: seed.bio,
+      stats: { ...seed.stats },
+      trust,
+      location: seed.homeLocation,
+      activity: 'Resting at home',
+      workingLate: false,
+      burnoutDays: 0,
+      skill: seed.skill,
+    };
+  });
+}

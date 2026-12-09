@@ -1,0 +1,15 @@
+{
+  "name": "glasstown",
+  "private": true,
+  "version": "0.1.0",
+  "description": "GlassTown — Event-sourced multi-agent simulation & 3D browser observatory (Daylight)",
+  "scripts": {
+    "dev:web": "pnpm --filter @glasstown/web dev",
+    "dev:worker": "pnpm --filter @glasstown/worker dev",
+    "build": "pnpm -r build",
+    "test": "pnpm --filter @glasstown/sim test"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}

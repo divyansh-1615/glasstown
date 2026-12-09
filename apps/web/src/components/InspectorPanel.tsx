@@ -1,0 +1,115 @@
+import type { Employee } from '@glasstown/sim';
+import { X } from 'lucide-react';
+
+interface InspectorPanelProps {
+  employee: Employee;
+  allEmployees: Employee[];
+  onClose: () => void;
+  onSelectEmployee: (id: string) => void;
+}
+
+function StatBar({ label, value, color }: { label: string; value: number; color: string }) {
+  return (
+    <div className="space-y-1">
+      <div className="flex justify-between text-xs">
+        <span className="text-slate-300">{label}</span>
+        <span className="font-mono text-slate-200">{value}</span>
+      </div>
+      <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+        <div
+          className={`h-full rounded-full transition-all duration-300 ${color}`}
+          style={{ width: `${value}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function InspectorPanel({
+  employee,
+  allEmployees,
+  onClose,
+  onSelectEmployee,
+}: InspectorPanelProps) {
+  const byId = new Map(allEmployees.map((e) => [e.id, e]));
+  const trustEntries = Object.entries(employee.trust).sort((a, b) => b[1] - a[1]);
+
+  return (
+    <aside className="w-80 bg-slate-900/95 backdrop-blur border-l border-slate-800 flex flex-col h-full overflow-y-auto">
+      <div className="p-4 border-b border-slate-800 flex items-start justify-between gap-2">
+        <div>
+          <div className="flex items-center gap-2">
+            <span
+              className="w-3 h-3 rounded-full inline-block"
+              style={{ backgroundColor: employee.color }}
+            />
+            <h2 className="font-bold text-base text-white">{employee.name}</h2>
+            <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+              {employee.society}
+            </span>
+          </div>
+          <p className="text-xs text-sky-400 mt-0.5">{employee.role}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="p-4 space-y-4 text-sm">
+        <div className="rounded-lg bg-slate-800/60 p-3 space-y-1">
+          <div className="text-[11px] uppercase tracking-wider text-slate-400">Now</div>
+          <div className="text-slate-100 font-medium">{employee.activity}</div>
+          <div className="text-xs text-slate-400">
+            Location: <span className="font-mono text-slate-300">{employee.location}</span>
+          </div>
+        </div>
+
+        <p className="text-xs text-slate-300 leading-relaxed">{employee.bio}</p>
+
+        <div className="space-y-2.5">
+          <StatBar label="Energy" value={employee.stats.energy} color="bg-emerald-400" />
+          <StatBar label="Stress" value={employee.stats.stress} color="bg-rose-400" />
+          <StatBar label="Morale" value={employee.stats.morale} color="bg-sky-400" />
+          <StatBar label="Ambition" value={employee.stats.ambition} color="bg-amber-400" />
+        </div>
+
+        <div className="pt-2 border-t border-slate-800">
+          <div className="text-xs font-semibold text-slate-300 mb-2">
+            Trust Graph ({trustEntries.length} peers)
+          </div>
+          <div className="space-y-1.5">
+            {trustEntries.map(([otherId, score]) => {
+              const peer = byId.get(otherId);
+              if (!peer) return null;
+              return (
+                <button
+                  key={otherId}
+                  type="button"
+                  onClick={() => onSelectEmployee(otherId)}
+                  className="w-full flex items-center justify-between text-xs px-2 py-1 rounded hover:bg-slate-800/80 cursor-pointer"
+                >
+                  <span className="text-slate-200">{peer.name}</span>
+                  <span
+                    className={`font-mono ${
+                      score >= 70
+                        ? 'text-emerald-400'
+                        : score <= 45
+                          ? 'text-rose-400'
+                          : 'text-slate-300'
+                    }`}
+                  >
+                    {score}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
+}
