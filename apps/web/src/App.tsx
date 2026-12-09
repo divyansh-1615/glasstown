@@ -6,20 +6,52 @@ import {
   type WorldEvent,
   type WorldState,
 } from '@glasstown/sim';
-import { FastForward, Pause, Play, RotateCcw, SkipForward } from 'lucide-react';
+import { FastForward, Globe, Laptop, Pause, Play, RotateCcw, SkipForward } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { EventFeed } from './components/EventFeed';
 import { InspectorPanel } from './components/InspectorPanel';
 import { TownScene } from './scene/TownScene';
 
+const WORKER_URL =
+  import.meta.env.VITE_API_URL || 'https://glasstown-worker.glasstown-dk.workers.dev';
+
 export function App() {
+  const [mode, setMode] = useState<'live' | 'local'>('live');
   const [world, setWorld] = useState<WorldState>(() => createInitialWorld(42));
   const [events, setEvents] = useState<WorldEvent[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>('nora');
   const [playing, setPlaying] = useState<boolean>(true);
   const [speed, setSpeed] = useState<1 | 2 | 5>(1);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  const fetchLiveWorld = async () => {
+    try {
+      const res = await fetch(`${WORKER_URL}/api/world`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { state: WorldState; events: WorldEvent[] };
+      setWorld(data.state);
+      setEvents(data.events);
+      setSyncError(null);
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Sync failed');
+    }
+  };
 
   const handleStep = () => {
+    if (mode === 'live') {
+      void fetch(`${WORKER_URL}/api/tick`, { method: 'POST' })
+        .then((r) => r.json() as Promise<{ state: WorldState; events: WorldEvent[] }>)
+        .then((data) => {
+          setWorld(data.state);
+          if (data.events.length > 0) {
+            setEvents((prev) => [...data.events, ...prev].slice(0, 120));
+          }
+          setSyncError(null);
+        })
+        .catch(() => setSyncError('Worker tick failed'));
+      return;
+    }
+
     setWorld((prev) => {
       const res = stepWorld(prev, 15);
       if (res.events.length > 0) {
@@ -30,16 +62,24 @@ export function App() {
   };
 
   const handleReset = () => {
+    setMode('local');
     setWorld(createInitialWorld(42));
     setEvents([]);
   };
 
   useEffect(() => {
+    if (mode === 'live') {
+      void fetchLiveWorld();
+      if (!playing) return;
+      const id = window.setInterval(() => void fetchLiveWorld(), 15000);
+      return () => window.clearInterval(id);
+    }
+
     if (!playing) return;
     const intervalMs = speed === 5 ? 400 : speed === 2 ? 1000 : 2000;
     const id = window.setInterval(handleStep, intervalMs);
     return () => window.clearInterval(id);
-  }, [playing, speed]);
+  }, [mode, playing, speed]);
 
   const selectedEmployee = world.employees.find((e) => e.id === selectedId) ?? null;
 
@@ -53,6 +93,22 @@ export function App() {
           <span className="text-xs px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
             Daylight HQ
           </span>
+          <button
+            type="button"
+            onClick={() => setMode((m) => (m === 'live' ? 'local' : 'live'))}
+            className={`text-xs px-2 py-0.5 rounded flex items-center gap-1 cursor-pointer border ${
+              mode === 'live'
+                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+            }`}
+            title="Switch between shared 24/7 Cloudflare Worker world and local sandbox"
+          >
+            {mode === 'live' ? <Globe className="w-3 h-3" /> : <Laptop className="w-3 h-3" />}
+            {mode === 'live' ? 'Live 24/7' : 'Local Sim'}
+          </button>
+          {syncError && mode === 'live' && (
+            <span className="text-[11px] text-rose-400">({syncError})</span>
+          )}
         </div>
 
         <div className="flex items-center gap-4 text-xs font-mono">
@@ -85,18 +141,20 @@ export function App() {
           >
             <SkipForward className="w-3.5 h-3.5" />
           </button>
-          <button
-            type="button"
-            onClick={() => setSpeed((s) => (s === 1 ? 2 : s === 2 ? 5 : 1))}
-            className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-mono flex items-center gap-1 cursor-pointer"
-          >
-            <FastForward className="w-3.5 h-3.5" />
-            {speed}x
-          </button>
+          {mode === 'local' && (
+            <button
+              type="button"
+              onClick={() => setSpeed((s) => (s === 1 ? 2 : s === 2 ? 5 : 1))}
+              className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-mono flex items-center gap-1 cursor-pointer"
+            >
+              <FastForward className="w-3.5 h-3.5" />
+              {speed}x
+            </button>
+          )}
           <button
             type="button"
             onClick={handleReset}
-            title="Reset simulation"
+            title="Reset to local Day 1"
             className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />

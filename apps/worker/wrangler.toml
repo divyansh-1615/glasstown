@@ -8,5 +8,5 @@ crons = ["* * * * *"]
 [[d1_databases]]
 binding = "DB"
 database_name = "glasstown-db"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "0260dee6-d8a8-489c-8cef-98d723f96b01"
 migrations_dir = "migrations"
