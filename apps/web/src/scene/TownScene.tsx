@@ -1,4 +1,4 @@
-import { Html, OrbitControls } from '@react-three/drei';
+import { Html, OrbitControls, Sky } from '@react-three/drei';
 import { Canvas, useFrame } from '@react-three/fiber';
 import type { Employee, TimePhase, WeatherType, WorldState } from '@glasstown/sim';
 import { useMemo, useRef } from 'react';
@@ -13,12 +13,42 @@ interface TownSceneProps {
 
 const PHASE_LIGHTING: Record<
   TimePhase,
-  { bg: string; sunColor: string; sunIntensity: number; ambient: number }
+  {
+    bg: string;
+    sunColor: string;
+    sunIntensity: number;
+    ambient: number;
+    sunPos: [number, number, number];
+  }
 > = {
-  morning: { bg: '#fde68a', sunColor: '#fed7aa', sunIntensity: 1.5, ambient: 0.65 },
-  midday: { bg: '#bae6fd', sunColor: '#fffbeb', sunIntensity: 2.0, ambient: 0.8 },
-  evening: { bg: '#fdba74', sunColor: '#fb923c', sunIntensity: 1.3, ambient: 0.55 },
-  night: { bg: '#0f172a', sunColor: '#93c5fd', sunIntensity: 0.45, ambient: 0.28 },
+  morning: {
+    bg: '#fde68a',
+    sunColor: '#fed7aa',
+    sunIntensity: 1.5,
+    ambient: 0.65,
+    sunPos: [40, 14, 20],
+  },
+  midday: {
+    bg: '#bae6fd',
+    sunColor: '#fffbeb',
+    sunIntensity: 2.0,
+    ambient: 0.85,
+    sunPos: [10, 45, 15],
+  },
+  evening: {
+    bg: '#fdba74',
+    sunColor: '#fb923c',
+    sunIntensity: 1.3,
+    ambient: 0.55,
+    sunPos: [-40, 10, 20],
+  },
+  night: {
+    bg: '#0f172a',
+    sunColor: '#93c5fd',
+    sunIntensity: 0.45,
+    ambient: 0.28,
+    sunPos: [-20, -10, -20],
+  },
 };
 
 function Tree({ position, scale = 1 }: { position: [number, number, number]; scale?: number }) {
@@ -104,7 +134,6 @@ function EmployeeAvatar({
     if (!groupRef.current) return;
     const dist = groupRef.current.position.distanceTo(target);
     groupRef.current.position.lerp(target, Math.min(1, delta * 3.5));
-    // Gentle walk bob when moving
     if (dist > 0.08) {
       groupRef.current.position.y = Math.abs(Math.sin(state.clock.elapsedTime * 10)) * 0.14;
     } else {
@@ -127,28 +156,33 @@ function EmployeeAvatar({
           <meshBasicMaterial color="#facc15" />
         </mesh>
       )}
-      {/* Body */}
       <mesh position={[0, 0.55, 0]} castShadow>
         <capsuleGeometry args={[0.24, 0.45, 6, 12]} />
         <meshStandardMaterial color={employee.color} />
       </mesh>
-      {/* Head */}
       <mesh position={[0, 1.15, 0]} castShadow>
         <sphereGeometry args={[0.22, 12, 12]} />
         <meshStandardMaterial color="#fde68a" />
       </mesh>
       <Html position={[0, 1.65, 0]} center distanceFactor={16}>
-        <button
-          type="button"
-          onClick={onSelect}
-          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shadow cursor-pointer transition ${
-            selected
-              ? 'bg-amber-400 text-slate-950 ring-2 ring-white'
-              : 'bg-slate-900/85 text-white hover:bg-slate-800'
-          }`}
-        >
-          {employee.name}
-        </button>
+        <div className="flex flex-col items-center gap-1 pointer-events-auto">
+          {employee.speech && (
+            <div className="max-w-[180px] px-2.5 py-1 rounded-lg bg-white text-slate-900 text-[10px] font-medium shadow-md border border-slate-200 leading-tight text-center">
+              “{employee.speech}”
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={onSelect}
+            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shadow cursor-pointer transition ${
+              selected
+                ? 'bg-amber-400 text-slate-950 ring-2 ring-white'
+                : 'bg-slate-900/85 text-white hover:bg-slate-800'
+            }`}
+          >
+            {employee.name}
+          </button>
+        </div>
       </Html>
     </group>
   );
@@ -157,12 +191,14 @@ function EmployeeAvatar({
 function Zones({ isNight, hasLateWorkers }: { isNight: boolean; hasLateWorkers: boolean }) {
   const hqWindowEmissive = isNight && hasLateWorkers ? '#fde047' : isNight ? '#1e293b' : '#38bdf8';
   const hqWindowIntensity = isNight && hasLateWorkers ? 1.4 : 0.15;
+  const homeWindowEmissive = isNight ? '#fbbf24' : '#000000';
+  const homeWindowIntensity = isNight ? 0.45 : 0;
 
   return (
     <group>
-      {/* Lush Green Ground */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow position={[0, -0.01, 0]}>
-        <planeGeometry args={[46, 32]} />
+      {/* Rolling Lush Horizon Ground */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow position={[0, -0.02, 0]}>
+        <circleGeometry args={[85, 48]} />
         <meshStandardMaterial color="#4ade80" />
       </mesh>
 
@@ -171,7 +207,6 @@ function Zones({ isNight, hasLateWorkers }: { isNight: boolean; hasLateWorkers: 
         <planeGeometry args={[28, 2.2]} />
         <meshStandardMaterial color="#e2e8f0" />
       </mesh>
-      {/* Path to Coffee Stall & Park */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-5.8, 0.01, 3.2]} receiveShadow>
         <planeGeometry args={[1.6, 5.2]} />
         <meshStandardMaterial color="#e2e8f0" />
@@ -185,11 +220,19 @@ function Zones({ isNight, hasLateWorkers }: { isNight: boolean; hasLateWorkers: 
       <group position={[-12, 0, -2]}>
         <mesh position={[-1.4, 1.8, 0]} castShadow receiveShadow>
           <boxGeometry args={[2.6, 3.6, 3.2]} />
-          <meshStandardMaterial color="#fb923c" />
+          <meshStandardMaterial
+            color="#fb923c"
+            emissive={homeWindowEmissive}
+            emissiveIntensity={homeWindowIntensity * 0.4}
+          />
         </mesh>
         <mesh position={[1.5, 1.5, 0.3]} castShadow receiveShadow>
           <boxGeometry args={[2.4, 3.0, 2.8]} />
-          <meshStandardMaterial color="#f97316" />
+          <meshStandardMaterial
+            color="#f97316"
+            emissive={homeWindowEmissive}
+            emissiveIntensity={homeWindowIntensity * 0.4}
+          />
         </mesh>
         <Html position={[0, 4.2, 0]} center>
           <div className="px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-200 text-xs font-semibold whitespace-nowrap">
@@ -210,7 +253,6 @@ function Zones({ isNight, hasLateWorkers }: { isNight: boolean; hasLateWorkers: 
             emissiveIntensity={hqWindowIntensity}
           />
         </mesh>
-        {/* Roof */}
         <mesh position={[0, 3.55, 0]} castShadow>
           <boxGeometry args={[6.8, 0.3, 5.0]} />
           <meshStandardMaterial color="#1e293b" />
@@ -226,7 +268,11 @@ function Zones({ isNight, hasLateWorkers }: { isNight: boolean; hasLateWorkers: 
       <group position={[12, 0, -2]}>
         <mesh position={[-1.2, 1.3, 0]} castShadow receiveShadow>
           <boxGeometry args={[2.8, 2.6, 3.0]} />
-          <meshStandardMaterial color="#f8fafc" />
+          <meshStandardMaterial
+            color="#f8fafc"
+            emissive={homeWindowEmissive}
+            emissiveIntensity={homeWindowIntensity * 0.35}
+          />
         </mesh>
         <mesh position={[-1.2, 2.9, 0]} castShadow>
           <coneGeometry args={[2.3, 1.1, 4]} />
@@ -234,7 +280,11 @@ function Zones({ isNight, hasLateWorkers }: { isNight: boolean; hasLateWorkers: 
         </mesh>
         <mesh position={[1.8, 1.2, 0.4]} castShadow receiveShadow>
           <boxGeometry args={[2.5, 2.4, 2.6]} />
-          <meshStandardMaterial color="#f1f5f9" />
+          <meshStandardMaterial
+            color="#f1f5f9"
+            emissive={homeWindowEmissive}
+            emissiveIntensity={homeWindowIntensity * 0.35}
+          />
         </mesh>
         <Html position={[0.2, 3.9, 0]} center>
           <div className="px-2 py-0.5 rounded bg-indigo-950/85 text-indigo-200 text-xs font-semibold whitespace-nowrap">
@@ -282,6 +332,9 @@ function Zones({ isNight, hasLateWorkers }: { isNight: boolean; hasLateWorkers: 
       <Tree position={[15.5, 0, 3.0]} scale={1.15} />
       <Tree position={[-6.5, 0, -5.5]} scale={1.0} />
       <Tree position={[6.5, 0, -5.5]} scale={1.0} />
+      <Tree position={[-20, 0, -8]} scale={1.3} />
+      <Tree position={[21, 0, -9]} scale={1.25} />
+      <Tree position={[0, 0, -14]} scale={1.2} />
     </group>
   );
 }
@@ -299,6 +352,10 @@ export function TownScene({ world, selectedId, onSelectEmployee }: TownSceneProp
       className="w-full h-full"
     >
       <color attach="background" args={[bgColor]} />
+      <fog attach="fog" args={[bgColor, 32, 82]} />
+      {world.phase !== 'night' && !isStormy && (
+        <Sky sunPosition={lighting.sunPos} turbidity={4} rayleigh={1.2} />
+      )}
       <ambientLight intensity={isStormy ? lighting.ambient * 0.7 : lighting.ambient} />
       <directionalLight
         position={[12, 20, 10]}

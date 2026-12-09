@@ -21,6 +21,14 @@ export type TimePhase = 'morning' | 'midday' | 'evening' | 'night';
 
 export type WeatherType = 'sunny' | 'cloudy' | 'light_rain' | 'heavy_storm';
 
+export type EmployeeAction =
+  | 'resting'
+  | 'walking'
+  | 'working'
+  | 'working_late'
+  | 'break'
+  | 'talking';
+
 export interface EmployeeStats {
   energy: number;
   stress: number;
@@ -41,9 +49,32 @@ export interface Employee {
   trust: Record<string, number>;
   location: SubLocationId;
   activity: string;
+  action: EmployeeAction;
+  speech?: string;
   workingLate: boolean;
   burnoutDays: number;
   skill: number;
+}
+
+export interface AgentMemory {
+  id: string;
+  employeeId: string;
+  tick: number;
+  day: number;
+  importance: number;
+  summary: string;
+}
+
+export interface AgentMetric {
+  id: string;
+  tick: number;
+  agentId: string;
+  provider: string;
+  tokensUsed: number;
+  latencyMs: number;
+  rejectedCalls: number;
+  fallbackUsed: boolean;
+  createdAt?: string;
 }
 
 export type WorldEventType =
@@ -56,6 +87,7 @@ export type WorldEventType =
   | 'mentorship'
   | 'burnout_warning'
   | 'weather_shift'
+  | 'agent_decision'
   | 'rest';
 
 export interface StatDelta {
@@ -96,4 +128,5 @@ export interface WorldState {
 export interface StepResult {
   state: WorldState;
   events: WorldEvent[];
+  memories: AgentMemory[];
 }

@@ -7,6 +7,7 @@ import {
   zoneForLocation,
 } from './clock.js';
 import type {
+  AgentMemory,
   Employee,
   StepResult,
   SubLocationId,
@@ -58,6 +59,7 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
   const phase = getTimePhase(simTimeMinutes);
   const employees = cloneEmployees(state.employees);
   const events: WorldEvent[] = [];
+  const memories: AgentMemory[] = [];
   let evtIdx = 0;
 
   // 1. Weather progression
@@ -92,21 +94,36 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
   // 2. Individual employee routines
   for (const emp of employees) {
     const prevLoc = emp.location;
+    emp.speech = undefined;
 
     if (phase === 'morning') {
       if (simTimeMinutes < 465) {
         emp.location = emp.homeLocation;
         emp.workingLate = false;
+        emp.action = 'resting';
         emp.activity = 'Morning routine at home';
         emp.stats.energy = clamp(emp.stats.energy + 3);
       } else if (isCommuteMorning) {
         const stopForCoffee = !wMod.prefersIndoors && emp.society === 'greenview' && rng() < 0.25;
         emp.location = stopForCoffee ? 'coffee_stall' : emp.workLocation;
+        emp.action = stopForCoffee ? 'break' : 'walking';
         emp.activity = stopForCoffee ? 'Grabbing morning coffee' : 'Commuting to Daylight HQ';
 
         const stormPenalty = emp.society === 'greenview' ? wMod.greenviewStormPenalty : 0;
         emp.stats.energy = clamp(emp.stats.energy + wMod.commuteEnergyDelta - Math.floor(stormPenalty / 2));
         emp.stats.stress = clamp(emp.stats.stress + wMod.commuteStressDelta + stormPenalty);
+
+        if (stormPenalty >= 4) {
+          emp.speech = 'Soaked from the storm walk...';
+          memories.push({
+            id: `mem_${nextTick}_${emp.id}_${evtIdx}`,
+            employeeId: emp.id,
+            tick: nextTick,
+            day,
+            importance: 5,
+            summary: `Braved a heavy storm walking from Greenview while Crestwood execs arrived dry.`,
+          });
+        }
 
         if (prevLoc !== emp.location) {
           events.push({
@@ -127,6 +144,7 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
         }
       } else {
         emp.location = emp.workLocation;
+        emp.action = 'working';
         emp.activity = 'Morning standup & deep work';
         emp.stats.energy = clamp(emp.stats.energy - 2);
         emp.stats.stress = clamp(emp.stats.stress + 1);
@@ -139,6 +157,7 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
             ? 'coffee_stall'
             : 'park_bench';
         emp.location = breakSpot;
+        emp.action = 'break';
         emp.activity =
           breakSpot === 'hq_pantry'
             ? 'Pantry break indoors'
@@ -152,6 +171,7 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
         }
       } else {
         emp.location = emp.workLocation;
+        emp.action = 'working';
         emp.activity = emp.id === 'ben' ? 'Running pantry & deliveries' : 'Shipping Daylight features';
         emp.stats.energy = clamp(emp.stats.energy - 3);
         emp.stats.stress = clamp(emp.stats.stress + (emp.stats.energy < 30 ? 3 : 1));
@@ -165,31 +185,36 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
       if (emp.workingLate || (isWrapUpWindow && wantsCrunch)) {
         emp.workingLate = true;
         emp.location = emp.workLocation;
+        emp.action = 'working_late';
         emp.activity = 'Working late on release crunch';
         emp.stats.energy = clamp(emp.stats.energy - 4);
         emp.stats.stress = clamp(emp.stats.stress + 3);
       } else if (simTimeMinutes < 1110 && !wMod.prefersIndoors && rng() < 0.45) {
         emp.location = emp.society === 'greenview' ? 'coffee_stall' : 'park_bench';
+        emp.action = 'break';
         emp.activity = 'Unwinding after work';
         emp.stats.stress = clamp(emp.stats.stress - 4);
         emp.stats.morale = clamp(emp.stats.morale + 2);
       } else {
         emp.location = emp.homeLocation;
         emp.workingLate = false;
+        emp.action = 'resting';
         emp.activity = 'Heading home for the evening';
         emp.stats.energy = clamp(emp.stats.energy + 2);
         emp.stats.stress = clamp(emp.stats.stress - 2);
       }
     } else {
-      // Night (8:00 PM - 6:00 AM)
       if (emp.workingLate && !isLateNightCutoff && emp.stats.energy > 20) {
         emp.location = emp.workLocation;
+        emp.action = 'working_late';
         emp.activity = 'Pulling a late-night shift (lights on)';
+        emp.speech = 'Still debugging before tomorrow’s release...';
         emp.stats.energy = clamp(emp.stats.energy - 4);
         emp.stats.stress = clamp(emp.stats.stress + 4);
       } else {
         emp.workingLate = false;
         emp.location = emp.homeLocation;
+        emp.action = 'resting';
         emp.activity = 'Sleeping at home';
         emp.stats.energy = clamp(emp.stats.energy + 6);
         emp.stats.stress = clamp(emp.stats.stress - 4);
@@ -202,6 +227,8 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
         emp.burnoutDays += 1;
         if (emp.burnoutDays >= 3) {
           emp.stats.morale = clamp(emp.stats.morale - 6);
+          emp.speech = 'I cannot keep doing these crunches.';
+          const summary = `${emp.name} hit ${emp.burnoutDays} straight days of high stress and is burning out.`;
           events.push({
             id: makeEventId(nextTick, evtIdx++),
             tick: nextTick,
@@ -211,8 +238,16 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
             actorId: emp.id,
             zone: zoneForLocation(emp.location),
             location: emp.location,
-            summary: `${emp.name} hit ${emp.burnoutDays} straight days of high stress and is burning out.`,
+            summary,
             isAnomaly: true,
+          });
+          memories.push({
+            id: `mem_${nextTick}_${emp.id}_burnout`,
+            employeeId: emp.id,
+            tick: nextTick,
+            day,
+            importance: 9,
+            summary,
           });
         }
       } else {
@@ -221,17 +256,20 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
     }
   }
 
-  // 3. Causal multi-agent interactions (selective anomalies & emergent arcs)
+  // 3. Causal multi-agent interactions
   const byId = new Map(employees.map((e) => [e.id, e]));
 
   if (phase === 'midday' && !isBreakWindow && rng() < 0.14) {
-    // Nora mentors Leo
     const nora = byId.get('nora');
     const leo = byId.get('leo');
     if (nora && leo && nora.location === 'hq_open_floor' && leo.location === 'hq_open_floor') {
       leo.skill = clamp(leo.skill + 1);
       leo.stats.morale = clamp(leo.stats.morale + 2);
       leo.stats.stress = clamp(leo.stats.stress - 2);
+      leo.action = 'talking';
+      nora.action = 'talking';
+      nora.speech = 'Walk me through that stack trace, Leo.';
+      leo.speech = 'Got it—that makes way more sense now!';
       adjustTrust(leo, 'nora', 2);
       adjustTrust(nora, 'leo', 1);
       events.push({
@@ -247,17 +285,27 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
         summary: `Nora paired with Leo on backend debugging (${formatSimTime(simTimeMinutes)}).`,
         isAnomaly: false,
       });
+      memories.push({
+        id: `mem_${nextTick}_leo_mentor`,
+        employeeId: 'leo',
+        tick: nextTick,
+        day,
+        importance: 6,
+        summary: 'Nora helped me debug a tricky backend issue without making me feel dumb.',
+      });
     }
   }
 
   if (phase === 'midday' && rng() < 0.08) {
-    // Julian credit-steal / rush-feature arc
     const julian = byId.get('julian');
     const daniel = byId.get('daniel');
     const maya = byId.get('maya');
     if (julian && daniel && maya) {
       daniel.stats.morale = clamp(daniel.stats.morale - 5);
       daniel.stats.stress = clamp(daniel.stats.stress + 4);
+      julian.action = 'talking';
+      julian.speech = 'Great launch, Alex—my roadmap really paid off!';
+      daniel.speech = 'Wait... I built that at 1 AM.';
       adjustTrust(daniel, 'julian', -5);
       adjustTrust(maya, 'julian', -3);
       events.push({
@@ -273,11 +321,18 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
         summary: `Julian demoed Daniel's late-night feature to Alex without crediting Daniel.`,
         isAnomaly: true,
       });
+      memories.push({
+        id: `mem_${nextTick}_daniel_credit`,
+        employeeId: 'daniel',
+        tick: nextTick,
+        day,
+        importance: 8,
+        summary: 'Julian presented my late-night feature to Alex as his own win.',
+      });
     }
   }
 
   if (isBreakWindow && rng() < 0.22) {
-    // Pantry / coffee stall gossip
     const pantryCrew = employees.filter(
       (e) => e.location === 'hq_pantry' || e.location === 'coffee_stall',
     );
@@ -287,6 +342,8 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
       if (b) {
         adjustTrust(a, b.id, 1);
         adjustTrust(b, a.id, 1);
+        a.action = 'talking';
+        a.speech = `Did you hear about the latest deadline, ${b.name}?`;
         events.push({
           id: makeEventId(nextTick, evtIdx++),
           tick: nextTick,
@@ -316,6 +373,7 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
       employees,
     },
     events,
+    memories,
   };
 }
 
@@ -326,10 +384,12 @@ export function runSimulation(
 ): StepResult {
   let current = initial;
   const allEvents: WorldEvent[] = [];
+  const allMemories: AgentMemory[] = [];
   for (let i = 0; i < ticks; i++) {
     const res = stepWorld(current, minutesPerTick);
     current = res.state;
     allEvents.push(...res.events);
+    allMemories.push(...res.memories);
   }
-  return { state: current, events: allEvents };
+  return { state: current, events: allEvents, memories: allMemories };
 }

@@ -1,6 +1,6 @@
 import type { Employee } from './types.js';
 
-interface CastSeed extends Omit<Employee, 'trust' | 'location' | 'activity' | 'workingLate' | 'burnoutDays'> {
+interface CastSeed extends Omit<Employee, 'trust' | 'location' | 'activity' | 'action' | 'speech' | 'workingLate' | 'burnoutDays'> {
   trustOverrides?: Record<string, number>;
 }
 
@@ -159,6 +159,7 @@ export function createInitialEmployees(): Employee[] {
       trust,
       location: seed.homeLocation,
       activity: 'Resting at home',
+      action: 'resting',
       workingLate: false,
       burnoutDays: 0,
       skill: seed.skill,

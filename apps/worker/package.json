@@ -9,7 +9,10 @@
     "build": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@glasstown/sim": "workspace:*"
+    "@ai-sdk/google": "^1.1.18",
+    "@glasstown/sim": "workspace:*",
+    "ai": "^4.1.54",
+    "zod": "^3.24.2"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250317.0",

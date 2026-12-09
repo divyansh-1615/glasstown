@@ -1,9 +1,10 @@
-import type { Employee } from '@glasstown/sim';
+import type { AgentMemory, Employee } from '@glasstown/sim';
 import { X } from 'lucide-react';
 
 interface InspectorPanelProps {
   employee: Employee;
   allEmployees: Employee[];
+  memories: AgentMemory[];
   onClose: () => void;
   onSelectEmployee: (id: string) => void;
 }
@@ -28,11 +29,13 @@ function StatBar({ label, value, color }: { label: string; value: number; color:
 export function InspectorPanel({
   employee,
   allEmployees,
+  memories,
   onClose,
   onSelectEmployee,
 }: InspectorPanelProps) {
   const byId = new Map(allEmployees.map((e) => [e.id, e]));
   const trustEntries = Object.entries(employee.trust).sort((a, b) => b[1] - a[1]);
+  const empMemories = memories.filter((m) => m.employeeId === employee.id).slice(0, 6);
 
   return (
     <aside className="w-80 bg-slate-900/95 backdrop-blur border-l border-slate-800 flex flex-col h-full overflow-y-auto">
@@ -75,6 +78,29 @@ export function InspectorPanel({
           <StatBar label="Stress" value={employee.stats.stress} color="bg-rose-400" />
           <StatBar label="Morale" value={employee.stats.morale} color="bg-sky-400" />
           <StatBar label="Ambition" value={employee.stats.ambition} color="bg-amber-400" />
+        </div>
+
+        <div className="pt-2 border-t border-slate-800">
+          <div className="text-xs font-semibold text-slate-300 mb-2">
+            Long-Term Memories ({empMemories.length})
+          </div>
+          {empMemories.length === 0 ? (
+            <p className="text-xs text-slate-500">No significant memories recorded yet.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {empMemories.map((mem) => (
+                <div
+                  key={mem.id}
+                  className="text-xs p-2 rounded bg-slate-800/50 border border-slate-800 text-slate-300"
+                >
+                  <span className="text-[10px] font-mono text-amber-300 mr-1.5">
+                    Day {mem.day}
+                  </span>
+                  {mem.summary}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="pt-2 border-t border-slate-800">

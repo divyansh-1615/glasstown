@@ -3,10 +3,20 @@ import {
   createInitialWorld,
   formatSimTime,
   stepWorld,
+  type AgentMemory,
   type WorldEvent,
   type WorldState,
 } from '@glasstown/sim';
-import { FastForward, Globe, Laptop, Pause, Play, RotateCcw, SkipForward } from 'lucide-react';
+import {
+  Activity,
+  FastForward,
+  Globe,
+  Laptop,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipForward,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { EventFeed } from './components/EventFeed';
 import { InspectorPanel } from './components/InspectorPanel';
@@ -15,10 +25,26 @@ import { TownScene } from './scene/TownScene';
 const WORKER_URL =
   import.meta.env.VITE_API_URL || 'https://glasstown-worker.glasstown-dk.workers.dev';
 
+interface MetricsSummary {
+  totalRuns: number;
+  totalTokens: number;
+  avgLatencyMs: number;
+  totalRejected: number;
+  llmCalls: number;
+}
+
 export function App() {
   const [mode, setMode] = useState<'live' | 'local'>('live');
   const [world, setWorld] = useState<WorldState>(() => createInitialWorld(42));
   const [events, setEvents] = useState<WorldEvent[]>([]);
+  const [memories, setMemories] = useState<AgentMemory[]>([]);
+  const [metrics, setMetrics] = useState<MetricsSummary>({
+    totalRuns: 0,
+    totalTokens: 0,
+    avgLatencyMs: 0,
+    totalRejected: 0,
+    llmCalls: 0,
+  });
   const [selectedId, setSelectedId] = useState<string | null>('nora');
   const [playing, setPlaying] = useState<boolean>(true);
   const [speed, setSpeed] = useState<1 | 2 | 5>(1);
@@ -28,14 +54,34 @@ export function App() {
     try {
       const res = await fetch(`${WORKER_URL}/api/world`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { state: WorldState; events: WorldEvent[] };
+      const data = (await res.json()) as {
+        state: WorldState;
+        events: WorldEvent[];
+        metrics?: MetricsSummary;
+      };
       setWorld(data.state);
       setEvents(data.events);
+      if (data.metrics) setMetrics(data.metrics);
       setSyncError(null);
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : 'Sync failed');
     }
   };
+
+  useEffect(() => {
+    if (mode !== 'live' || !selectedId) return;
+    void fetch(`${WORKER_URL}/api/agent/${selectedId}`)
+      .then((r) => (r.ok ? (r.json() as Promise<{ memories: AgentMemory[] }>) : null))
+      .then((data) => {
+        if (data?.memories) {
+          setMemories((prev) => {
+            const others = prev.filter((m) => m.employeeId !== selectedId);
+            return [...data.memories, ...others];
+          });
+        }
+      })
+      .catch(() => {});
+  }, [mode, selectedId, world.tick]);
 
   const handleStep = () => {
     if (mode === 'live') {
@@ -57,6 +103,9 @@ export function App() {
       if (res.events.length > 0) {
         setEvents((prevEvents) => [...res.events, ...prevEvents].slice(0, 120));
       }
+      if (res.memories.length > 0) {
+        setMemories((prevMems) => [...res.memories, ...prevMems].slice(0, 80));
+      }
       return res.state;
     });
   };
@@ -65,6 +114,7 @@ export function App() {
     setMode('local');
     setWorld(createInitialWorld(42));
     setEvents([]);
+    setMemories([]);
   };
 
   useEffect(() => {
@@ -172,6 +222,16 @@ export function App() {
             selectedId={selectedId}
             onSelectEmployee={(id) => setSelectedId(id)}
           />
+
+          {/* Backend Telemetry Monitor Bar */}
+          <div className="absolute top-3 left-3 flex items-center gap-3 px-3 py-1.5 rounded-lg bg-slate-900/85 backdrop-blur border border-slate-700/80 text-[11px] font-mono text-slate-300 shadow">
+            <Activity className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Brain Runs: {metrics.totalRuns}</span>
+            <span>LLM: {metrics.llmCalls}</span>
+            <span>Tokens: {metrics.totalTokens}</span>
+            <span>Rejected: {metrics.totalRejected}</span>
+          </div>
+
           {/* Quick Roster Strip */}
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/85 backdrop-blur border border-slate-700/80 shadow-lg">
             {world.employees.map((emp) => (
@@ -195,6 +255,7 @@ export function App() {
           <InspectorPanel
             employee={selectedEmployee}
             allEmployees={world.employees}
+            memories={memories}
             onClose={() => setSelectedId(null)}
             onSelectEmployee={(id) => setSelectedId(id)}
           />
