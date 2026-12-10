@@ -112,6 +112,8 @@ export function createDefaultSocialProfiles(employees: Employee[]): SocialProfil
         targetId: target.id,
         relationship: rel,
         trust,
+        affection: rel === 'ally' ? 58 : rel === 'friend' ? 45 : 28,
+        relationshipStatus: rel === 'ally' || rel === 'friend' ? 'friend' : 'stranger',
         perceivedGoal:
           target.society === 'crestwood'
             ? 'Protect margins and ship on investor timelines'
@@ -126,6 +128,27 @@ export function createDefaultSocialProfiles(employees: Employee[]): SocialProfil
     }
   }
   return profiles;
+}
+
+export function createDefaultSkillLibrary(): import('./types.js').SkillEntry[] {
+  return [
+    {
+      id: 'sk_init_nora',
+      citizenId: 'nora',
+      situationTag: 'high_stress',
+      strategyText: 'Take a Coffee Stall break and talk with a trusted friend to lower stress.',
+      successScore: 0.85,
+      timesUsed: 2,
+    },
+    {
+      id: 'sk_init_alex',
+      citizenId: 'alex',
+      situationTag: 'low_treasury',
+      strategyText: 'Coordinate high-effort sprint and motivate Crestwood & Greenview leads.',
+      successScore: 0.8,
+      timesUsed: 2,
+    },
+  ];
 }
 
 export function createInitialWorld(seed = 42): WorldState {
@@ -157,6 +180,8 @@ export function createInitialWorld(seed = 42): WorldState {
     constitution: createDefaultConstitution(),
     amendments: [],
     culturalMemes: createDefaultMemes(),
+    skillLibrary: createDefaultSkillLibrary(),
+    familyTree: [],
   };
 }
 
@@ -190,6 +215,10 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
     dailyWage: e.dailyWage ?? (e.society === 'crestwood' ? 260 : 95),
     dailyRent: e.dailyRent ?? (e.society === 'crestwood' ? 120 : 40),
     savings: e.savings ?? (e.society === 'crestwood' ? 2400 : 220),
+    ageDays: e.ageDays ?? 28,
+    generation: e.generation ?? 1,
+    loneliness: e.loneliness ?? 30,
+    happiness: e.happiness ?? e.stats.morale,
   }));
   const economy = {
     companyTreasury: state.economy?.companyTreasury ?? 5000,
@@ -217,7 +246,15 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
   ).map((m) => ({ ...m, believers: [...m.believers] }));
   const socialProfiles: SocialProfile[] = (
     state.socialProfiles?.length ? state.socialProfiles : createDefaultSocialProfiles(employees)
-  ).map((s) => ({ ...s }));
+  ).map((s) => ({
+    ...s,
+    affection: s.affection ?? (s.relationship === 'ally' ? 58 : 32),
+    relationshipStatus: s.relationshipStatus ?? (s.relationship === 'ally' ? 'friend' : 'stranger'),
+  }));
+  const skillLibrary = (
+    state.skillLibrary?.length ? state.skillLibrary : createDefaultSkillLibrary()
+  ).map((sk) => ({ ...sk }));
+  const familyTree = (state.familyTree ?? []).map((f) => ({ ...f }));
   const taxRateLaw = constitution.find((l) => l.ruleKey === 'tax_rate' && l.status === 'active');
   const taxRate = taxRateLaw ? Math.max(0, Math.min(0.5, taxRateLaw.numericValue)) : 0.2;
   const hasOvertimeCap = activePolicies.includes('overtime_cap');
@@ -435,8 +472,11 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
       }
     }
 
-    // Midnight burnout check
+    // Midnight burnout & aging check
     if (simTimeMinutes === 0) {
+      emp.ageDays += 1;
+      emp.loneliness = clamp(emp.loneliness + (emp.speech ? -4 : 3));
+      emp.happiness = clamp(Math.round((emp.stats.morale + (100 - emp.stats.stress)) / 2));
       if (emp.stats.stress >= 85) {
         emp.burnoutDays += 1;
         if (emp.burnoutDays >= 3) {
@@ -625,6 +665,9 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
       amendments,
       culturalMemes,
       activeConversation: undefined,
+      skillLibrary,
+      familyTree,
+      breakingNews: undefined,
     },
     events,
     memories,

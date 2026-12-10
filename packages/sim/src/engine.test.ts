@@ -158,3 +158,46 @@ test('living Constitution, amendments, cultural memes, and social profiles evolv
   const taxLaw = world.constitution.find((l) => l.ruleKey === 'tax_rate')!;
   assert.equal(taxLaw.numericValue, 0.1);
 });
+
+test('Voyager perform_action, romance, and procreate spawn Gen 2 child with inherited skills', () => {
+  const world = createInitialWorld(42);
+  const alex = world.employees.find((e) => e.id === 'alex')!;
+  const claire = world.employees.find((e) => e.id === 'claire')!;
+
+  const actRes = applyValidatedToolCall(
+    world,
+    alex,
+    {
+      name: 'perform_action',
+      args: {
+        action_type: 'flirt',
+        target_zone: 'park_bench',
+        target_citizen_id: 'claire',
+        description: 'Share evening coffee and compliment Claire',
+        spoken_line: 'Let us take a break together, Claire.',
+      },
+    },
+    0,
+  );
+  assert.equal(actRes.accepted, true);
+
+  const prof = world.socialProfiles.find((p) => p.ownerId === 'alex' && p.targetId === 'claire')!;
+  prof.affection = 92;
+  prof.relationshipStatus = 'married';
+  alex.partnerId = 'claire';
+  claire.partnerId = 'alex';
+
+  const babyRes = applyValidatedToolCall(
+    world,
+    alex,
+    { name: 'procreate', args: { partner_id: 'claire', child_name: 'Aria' } },
+    1,
+  );
+  assert.equal(babyRes.accepted, true);
+  assert.equal(world.employees.length, 11);
+  const child = world.employees.find((e) => e.name === 'Aria')!;
+  assert.equal(child.generation, 2);
+  assert.equal(child.ageDays, 1);
+  assert.equal(world.familyTree.length, 1);
+  assert.ok(world.breakingNews?.includes('Aria'));
+});

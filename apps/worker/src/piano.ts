@@ -124,6 +124,39 @@ const PIANO_TOOLS = [
       },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'perform_action',
+      description: 'Freely invent and perform an open-ended action (flirt, build, club, relax, negotiate)',
+      parameters: {
+        type: 'object',
+        properties: {
+          action_type: { type: 'string' },
+          target_zone: { type: 'string' },
+          target_citizen_id: { type: 'string' },
+          description: { type: 'string' },
+          spoken_line: { type: 'string' },
+        },
+        required: ['action_type', 'description'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'procreate',
+      description: 'Have a child with a committed/married partner (affection > 85)',
+      parameters: {
+        type: 'object',
+        properties: {
+          partner_id: { type: 'string' },
+          child_name: { type: 'string' },
+        },
+        required: ['partner_id', 'child_name'],
+      },
+    },
+  },
 ];
 
 async function callGroqChat(
@@ -307,19 +340,35 @@ Return ONLY 3 JSON lines: [{"speaker":"${a.id}","text":"..."},{"speaker":"${b.id
     });
   }
 
-  // Theory-of-Mind update on socialProfiles
+  // Theory-of-Mind & Romance progression on socialProfiles
   const delta = relAB === 'rival' ? -2 : 2;
+  const affDelta = relAB === 'rival' ? -3 : (a.trust[b.id] ?? 55) > 65 ? 6 : 2;
   if (profAB) {
     profAB.trust = Math.max(0, Math.min(100, profAB.trust + delta));
+    profAB.affection = Math.max(0, Math.min(100, (profAB.affection ?? 30) + affDelta));
     profAB.relationship = relationshipFromTrust(profAB.trust);
     profAB.lastSentiment = relAB === 'rival' ? 'annoyed' : 'warm';
     profAB.perceivedGoal = b.currentGoal || profAB.perceivedGoal;
+    if (profAB.trust > 65 && profAB.affection > 85 && profAB.relationshipStatus !== 'married') {
+      profAB.relationshipStatus = 'married';
+      a.partnerId = b.id;
+      b.partnerId = a.id;
+      b.homeLocation = a.homeLocation;
+      state.breakingNews = `💍 Marriage! ${a.name} & ${b.name} got married and moved in together!`;
+    } else if (profAB.trust > 65 && profAB.affection > 70 && profAB.relationshipStatus !== 'married') {
+      profAB.relationshipStatus = 'dating';
+    } else if (profAB.affection > 55 && profAB.relationshipStatus === 'friend') {
+      profAB.relationshipStatus = 'crush';
+    }
   }
   if (profBA) {
     profBA.trust = Math.max(0, Math.min(100, profBA.trust + delta));
+    profBA.affection = Math.max(0, Math.min(100, (profBA.affection ?? 30) + affDelta));
     profBA.relationship = relationshipFromTrust(profBA.trust);
     profBA.lastSentiment = relAB === 'rival' ? 'suspicious' : 'warm';
     profBA.perceivedGoal = a.currentGoal || profBA.perceivedGoal;
+    if (profAB?.relationshipStatus === 'married') profBA.relationshipStatus = 'married';
+    else if (profAB?.relationshipStatus === 'dating') profBA.relationshipStatus = 'dating';
   }
 
   events.push({
@@ -395,12 +444,20 @@ export async function runPianoBrain(
     .map((m) => `${m.name}(${m.believers.length})`)
     .join(', ');
 
-  const systemPrompt = `You are ${candidate.name}, ${candidate.role} (${candidate.society}).
-Stats: E=${candidate.stats.energy} S=${candidate.stats.stress} M=${candidate.stats.morale} Money=$${candidate.money}.
+  const topSkills = (state.skillLibrary ?? [])
+    .filter((s) => s.citizenId === candidate.id)
+    .sort((a, b) => b.successScore - a.successScore)
+    .slice(0, 5)
+    .map((s) => `[${s.situationTag} ${Math.round(s.successScore * 100)}%] ${s.strategyText}`)
+    .join('\n');
+
+  const systemPrompt = `You are ${candidate.name}, ${candidate.role} (${candidate.society}, Gen ${candidate.generation}, Age ${candidate.ageDays}d).
+Stats: E=${candidate.stats.energy} S=${candidate.stats.stress} M=${candidate.stats.morale} Happy=${candidate.happiness} Lonely=${candidate.loneliness} Money=$${candidate.money} Partner=${candidate.partnerId || 'none'}.
 Constitution: ${laws}. OpenAmendments: ${openAmds || 'none'}. Memes: ${memes}.
 Playbook: ${playbookRule || 'Stay balanced.'}
+Top Learned Skills:\n${topSkills || '(invent a new strategy!)'}
 Memories:\n${memLines || 'none'}
-Pick a coherent goal and call 1-2 tools.`;
+Invent your own goal (Automatic Curriculum) and call 1-2 tools.`;
 
   const userPrompt = `Day ${state.day} ${formatSimTime(state.simTimeMinutes)} (${state.phase}), ${state.weather}, at ${candidate.location}.`;
 
@@ -420,6 +477,8 @@ Pick a coherent goal and call 1-2 tools.`;
       if (resp.content) {
         candidate.currentGoal = resp.content.slice(0, 90);
       }
+      const beforeHappy = candidate.happiness;
+      const beforeMoney = candidate.money;
       for (const tc of resp.toolCalls.slice(0, 2)) {
         const exec = applyValidatedToolCall(
           state,
@@ -431,6 +490,30 @@ Pick a coherent goal and call 1-2 tools.`;
         else {
           events.push(...exec.events);
           memories.push(...exec.memories);
+          // Voyager Self-Training Skill Library update
+          const improved = candidate.happiness > beforeHappy || candidate.money > beforeMoney;
+          const tag = candidate.stats.stress > 65 ? 'high_stress' : candidate.loneliness > 60 ? 'lonely' : 'general';
+          const strat = `${tc.name}: ${candidate.activity}`.slice(0, 120);
+          const existing = state.skillLibrary.find(
+            (sk) => sk.citizenId === candidate.id && sk.situationTag === tag,
+          );
+          if (existing) {
+            existing.timesUsed += 1;
+            existing.successScore = Math.max(
+              0.1,
+              Math.min(1, Number((existing.successScore + (improved ? 0.08 : -0.05)).toFixed(2))),
+            );
+            if (improved) existing.strategyText = strat;
+          } else if (improved) {
+            state.skillLibrary.push({
+              id: `sk_${state.tick}_${candidate.id}`,
+              citizenId: candidate.id,
+              situationTag: tag,
+              strategyText: strat,
+              successScore: 0.78,
+              timesUsed: 1,
+            });
+          }
         }
       }
       break;

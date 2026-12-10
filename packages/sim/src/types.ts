@@ -59,6 +59,13 @@ export interface Employee {
   dailyRent: number;
   savings: number;
   currentGoal?: string;
+  ageDays: number;
+  generation: number;
+  parent1Id?: string;
+  parent2Id?: string;
+  partnerId?: string;
+  loneliness: number;
+  happiness: number;
 }
 
 export interface AgentMemory {
@@ -141,6 +148,7 @@ export interface EconomyState {
 }
 
 export type SocialRelationship = 'ally' | 'friend' | 'neutral' | 'rival';
+export type RomanceStatus = 'stranger' | 'friend' | 'crush' | 'dating' | 'married' | 'ex';
 export type SentimentType = 'warm' | 'annoyed' | 'suspicious' | 'respectful';
 
 export interface SocialProfile {
@@ -148,8 +156,27 @@ export interface SocialProfile {
   targetId: string;
   relationship: SocialRelationship;
   trust: number;
+  affection: number;
+  relationshipStatus: RomanceStatus;
   perceivedGoal: string;
   lastSentiment: SentimentType;
+}
+
+export interface SkillEntry {
+  id: string;
+  citizenId: string;
+  situationTag: string;
+  strategyText: string;
+  successScore: number;
+  timesUsed: number;
+}
+
+export interface FamilyRecord {
+  id: string;
+  childId: string;
+  parent1Id: string;
+  parent2Id: string;
+  bornDay: number;
 }
 
 export type ConstitutionRuleKey =
@@ -242,6 +269,9 @@ export interface WorldState {
   amendments: Amendment[];
   culturalMemes: CulturalMeme[];
   activeConversation?: DialogueTurn[];
+  skillLibrary: SkillEntry[];
+  familyTree: FamilyRecord[];
+  breakingNews?: string;
 }
 
 export interface StepResult {

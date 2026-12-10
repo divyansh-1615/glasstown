@@ -308,6 +308,12 @@ export function App() {
             </a>
           </div>
 
+          {world.breakingNews && (
+            <div className="absolute top-14 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full bg-rose-600/95 text-white text-xs font-bold shadow-xl border border-rose-300 animate-bounce pointer-events-none">
+              {world.breakingNews}
+            </div>
+          )}
+
           {/* Quick Roster Strip */}
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/85 backdrop-blur border border-slate-700/80 shadow-lg">
             {world.employees.map((emp) => (
@@ -343,6 +349,8 @@ export function App() {
               allEmployees={world.employees}
               memories={memories}
               playbook={mode === 'live' ? playbook : null}
+              skills={world.skillLibrary ?? []}
+              familyTree={world.familyTree ?? []}
               onClose={() => setSelectedId(null)}
               onSelectEmployee={(id) => {
                 setSelectedId(id);

@@ -73,6 +73,7 @@ export function EmployeeAvatar({
     employee.burnoutDays > 0 || (employee.action === 'resting' && employee.stats.energy < 22);
   const isTired = employee.stats.energy < 30;
   const isStressed = employee.stats.stress > 75;
+  const ageScale = (employee.ageDays ?? 28) < 10 ? 0.65 : (employee.ageDays ?? 28) < 18 ? 0.82 : 1.0;
   const motionRef = useRef(createInitialMotionState(employee, index));
 
   const target = useMemo(
@@ -187,7 +188,7 @@ export function EmployeeAvatar({
         </mesh>
       )}
 
-      <group ref={bodyRef}>
+      <group ref={bodyRef} scale={ageScale}>
         {/* Chunky Legs & Boots */}
         <group ref={leftLegRef} position={[-0.15, 0.4, 0]}>
           <mesh position={[0, -0.14, 0]} castShadow>

@@ -46,7 +46,9 @@ export type AgentToolName =
   | 'vote_on_policy'
   | 'form_or_join_coalition'
   | 'propose_amendment'
-  | 'cast_vote';
+  | 'cast_vote'
+  | 'perform_action'
+  | 'procreate';
 
 export interface AgentToolCall {
   name: AgentToolName;
@@ -411,6 +413,165 @@ export function applyValidatedToolCall(
       location: actor.location,
       summary: `${actor.name} cast vote ${vote.toUpperCase()} on ${amd.ruleKey}${reason ? ` (${reason})` : ''} [${amd.status}].`,
       isAnomaly: amd.status === 'passed',
+    });
+    return { accepted: true, events, memories };
+  }
+
+  if (call.name === 'perform_action') {
+    const actionType = String(call.args.action_type ?? 'explore').slice(0, 40).trim();
+    const targetZone = String(call.args.target_zone ?? actor.location) as SubLocationId;
+    const targetCitizenId = call.args.target_citizen_id ? String(call.args.target_citizen_id) : undefined;
+    const description = String(call.args.description ?? 'Pursuing a personal goal').slice(0, 120).trim();
+    const spokenLine = call.args.spoken_line ? String(call.args.spoken_line).slice(0, 140).trim() : undefined;
+
+    if (VALID_LOCATIONS.has(targetZone)) {
+      actor.location = targetZone;
+    }
+    actor.activity = description;
+    if (spokenLine) actor.speech = spokenLine;
+
+    const lower = `${actionType} ${description}`.toLowerCase();
+    if (lower.includes('flirt') || lower.includes('date') || lower.includes('compliment')) {
+      actor.action = 'talking';
+      actor.loneliness = clamp(actor.loneliness - 12);
+      actor.happiness = clamp(actor.happiness + 6);
+      if (targetCitizenId) {
+        const prof = state.socialProfiles.find(
+          (p) => p.ownerId === actor.id && p.targetId === targetCitizenId,
+        );
+        if (prof) {
+          prof.affection = clamp(prof.affection + 8);
+          if (prof.affection > 70 && prof.relationshipStatus !== 'married') {
+            prof.relationshipStatus = 'dating';
+          } else if (prof.affection > 55 && prof.relationshipStatus === 'friend') {
+            prof.relationshipStatus = 'crush';
+          }
+        }
+      }
+    } else if (lower.includes('build') || lower.includes('hustle') || lower.includes('deal')) {
+      actor.action = 'working';
+      actor.money += 18;
+      actor.happiness = clamp(actor.happiness + 3);
+      state.economy.companyTreasury += 14;
+    } else if (lower.includes('rest') || lower.includes('relax') || lower.includes('coffee')) {
+      actor.action = 'break';
+      actor.stats.energy = clamp(actor.stats.energy + 6);
+      actor.stats.stress = clamp(actor.stats.stress - 6);
+      actor.happiness = clamp(actor.happiness + 4);
+    } else {
+      actor.action = 'talking';
+      actor.loneliness = clamp(actor.loneliness - 6);
+      actor.happiness = clamp(actor.happiness + 3);
+    }
+
+    events.push({
+      id: `evt_${state.tick}_tool_${evtIdxStart}`,
+      tick: state.tick,
+      day: state.day,
+      simTimeMinutes: state.simTimeMinutes,
+      type: 'agent_decision',
+      actorId: actor.id,
+      targetId: targetCitizenId,
+      zone: zoneForLocation(actor.location),
+      location: actor.location,
+      summary: `${actor.name} (${actionType}): ${description}`,
+      isAnomaly: false,
+    });
+    return { accepted: true, events, memories };
+  }
+
+  if (call.name === 'procreate') {
+    if (state.employees.length >= 20) {
+      return { accepted: false, reason: 'Town population cap (20) reached', events, memories };
+    }
+    const partnerId = String(call.args.partner_id ?? actor.partnerId ?? '');
+    const partner = byId.get(partnerId);
+    if (!partner || partner.id === actor.id) {
+      return { accepted: false, reason: 'Valid partner required to procreate', events, memories };
+    }
+    const prof = state.socialProfiles.find(
+      (p) => p.ownerId === actor.id && p.targetId === partner.id,
+    );
+    const affection = prof?.affection ?? 0;
+    if (affection <= 85 && prof?.relationshipStatus !== 'married' && actor.partnerId !== partner.id) {
+      return { accepted: false, reason: 'Requires committed/married status (affection > 85)', events, memories };
+    }
+    if (actor.savings + partner.savings < 300) {
+      return { accepted: false, reason: 'Insufficient combined savings (300 required)', events, memories };
+    }
+
+    const rawName = String(call.args.child_name ?? '').replace(/[^a-zA-Z ]/g, '').slice(0, 24).trim();
+    const childName = rawName || `Nova ${state.employees.length + 1}`;
+    const childId = `${childName.toLowerCase().replace(/\s+/g, '_')}_${state.tick}`;
+    const gen = Math.max(actor.generation, partner.generation) + 1;
+
+    const child: Employee = {
+      id: childId,
+      name: childName,
+      role: `Gen ${gen} Citizen`,
+      society: actor.society,
+      homeLocation: actor.homeLocation,
+      workLocation: actor.workLocation,
+      color: '#ec4899',
+      bio: `Child of ${actor.name} & ${partner.name}. Curious, adaptable, and eager to shape GlassTown.`,
+      stats: { energy: 92, stress: 10, morale: 85, ambition: 75 },
+      trust: { [actor.id]: 90, [partner.id]: 90 },
+      location: actor.homeLocation,
+      activity: 'Exploring GlassTown',
+      action: 'resting',
+      workingLate: false,
+      burnoutDays: 0,
+      skill: Math.round((actor.skill + partner.skill) / 2),
+      money: 80,
+      dailyWage: 40,
+      dailyRent: 0,
+      savings: 100,
+      ageDays: 1,
+      generation: gen,
+      parent1Id: actor.id,
+      parent2Id: partner.id,
+      loneliness: 10,
+      happiness: 90,
+    };
+    state.employees.push(child);
+
+    // Inherit top 3 highest-scoring skills from each parent
+    const parentSkills = state.skillLibrary
+      .filter((s) => s.citizenId === actor.id || s.citizenId === partner.id)
+      .sort((a, b) => b.successScore - a.successScore)
+      .slice(0, 6);
+    for (const ps of parentSkills) {
+      state.skillLibrary.push({
+        id: `sk_${state.tick}_${childId}_${ps.id}`,
+        citizenId: childId,
+        situationTag: ps.situationTag,
+        strategyText: ps.strategyText,
+        successScore: ps.successScore,
+        timesUsed: 0,
+      });
+    }
+
+    state.familyTree.push({
+      id: `fam_${state.tick}_${childId}`,
+      childId,
+      parent1Id: actor.id,
+      parent2Id: partner.id,
+      bornDay: state.day,
+    });
+    state.breakingNews = `🎉 Baby Born! ${actor.name} & ${partner.name} welcomed ${childName} (Gen ${gen})!`;
+
+    events.push({
+      id: `evt_${state.tick}_tool_${evtIdxStart}`,
+      tick: state.tick,
+      day: state.day,
+      simTimeMinutes: state.simTimeMinutes,
+      type: 'coalition',
+      actorId: actor.id,
+      targetId: partner.id,
+      zone: zoneForLocation(actor.homeLocation),
+      location: actor.homeLocation,
+      summary: `${actor.name} and ${partner.name} welcomed ${childName} (Generation ${gen})!`,
+      isAnomaly: true,
     });
     return { accepted: true, events, memories };
   }

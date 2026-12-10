@@ -1,4 +1,10 @@
-import type { AgentMemory, Employee, EmployeePlaybook } from '@glasstown/sim';
+import type {
+  AgentMemory,
+  Employee,
+  EmployeePlaybook,
+  FamilyRecord,
+  SkillEntry,
+} from '@glasstown/sim';
 import { X } from 'lucide-react';
 
 interface InspectorPanelProps {
@@ -6,6 +12,8 @@ interface InspectorPanelProps {
   allEmployees: Employee[];
   memories: AgentMemory[];
   playbook?: EmployeePlaybook | null;
+  skills?: SkillEntry[];
+  familyTree?: FamilyRecord[];
   onClose: () => void;
   onSelectEmployee: (id: string) => void;
 }
@@ -32,12 +40,21 @@ export function InspectorPanel({
   allEmployees,
   memories,
   playbook,
+  skills = [],
+  familyTree = [],
   onClose,
   onSelectEmployee,
 }: InspectorPanelProps) {
   const byId = new Map(allEmployees.map((e) => [e.id, e]));
   const trustEntries = Object.entries(employee.trust).sort((a, b) => b[1] - a[1]);
   const empMemories = memories.filter((m) => m.employeeId === employee.id).slice(0, 6);
+  const empSkills = skills
+    .filter((s) => s.citizenId === employee.id)
+    .sort((a, b) => b.successScore - a.successScore)
+    .slice(0, 5);
+  const children = familyTree.filter(
+    (f) => f.parent1Id === employee.id || f.parent2Id === employee.id,
+  );
 
   return (
     <aside className="w-80 bg-slate-900/95 backdrop-blur border-l border-slate-800 flex flex-col h-full overflow-y-auto">
@@ -98,6 +115,57 @@ export function InspectorPanel({
               +${employee.dailyWage ?? 0} / -${employee.dailyRent ?? 0}
             </div>
           </div>
+        </div>
+
+        <div className="pt-2 border-t border-slate-800 space-y-2">
+          <div className="text-xs font-semibold text-slate-300">
+            Family Tree &amp; Generation #{employee.generation ?? 1}
+          </div>
+          <div className="p-2.5 rounded bg-slate-800/60 border border-slate-800 space-y-1 text-xs text-slate-300">
+            <div>
+              Age: <span className="font-mono text-white">{employee.ageDays ?? 28}d</span> · Happiness:{' '}
+              <span className="font-mono text-emerald-300">{employee.happiness ?? employee.stats.morale}</span> · Loneliness:{' '}
+              <span className="font-mono text-amber-300">{employee.loneliness ?? 30}</span>
+            </div>
+            <div>
+              Partner:{' '}
+              <span className="text-rose-300 font-medium">
+                {employee.partnerId ? byId.get(employee.partnerId)?.name ?? employee.partnerId : 'Single'}
+              </span>
+            </div>
+            {(employee.parent1Id || employee.parent2Id) && (
+              <div>
+                Parents: {byId.get(employee.parent1Id ?? '')?.name ?? employee.parent1Id} &amp;{' '}
+                {byId.get(employee.parent2Id ?? '')?.name ?? employee.parent2Id}
+              </div>
+            )}
+            {children.length > 0 && (
+              <div>
+                Children: {children.map((c) => byId.get(c.childId)?.name ?? c.childId).join(', ')}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="pt-2 border-t border-slate-800">
+          <div className="text-xs font-semibold text-slate-300 mb-2">
+            Self-Learned Skill Library ({empSkills.length})
+          </div>
+          {empSkills.length === 0 ? (
+            <p className="text-xs text-slate-500">No skills recorded yet.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {empSkills.map((sk) => (
+                <div key={sk.id} className="p-2 rounded bg-slate-800/50 border border-slate-800 text-xs">
+                  <div className="flex justify-between text-[10px] font-mono text-emerald-300 mb-0.5">
+                    <span>#{sk.situationTag}</span>
+                    <span>{Math.round(sk.successScore * 100)}% success</span>
+                  </div>
+                  <div className="text-slate-200">{sk.strategyText}</div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="pt-2 border-t border-slate-800">

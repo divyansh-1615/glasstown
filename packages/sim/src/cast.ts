@@ -1,6 +1,6 @@
 import type { Employee } from './types.js';
 
-interface CastSeed extends Omit<Employee, 'trust' | 'location' | 'activity' | 'action' | 'speech' | 'workingLate' | 'burnoutDays' | 'money' | 'dailyWage' | 'dailyRent' | 'savings'> {
+interface CastSeed extends Omit<Employee, 'trust' | 'location' | 'activity' | 'action' | 'speech' | 'workingLate' | 'burnoutDays' | 'money' | 'dailyWage' | 'dailyRent' | 'savings' | 'ageDays' | 'generation' | 'loneliness' | 'happiness'> {
   trustOverrides?: Record<string, number>;
 }
 
@@ -167,6 +167,10 @@ export function createInitialEmployees(): Employee[] {
       dailyWage: seed.society === 'crestwood' ? 260 : 95,
       dailyRent: seed.society === 'crestwood' ? 120 : 40,
       savings: seed.society === 'crestwood' ? 2400 : 220,
+      ageDays: 24 + ((seed.skill * 3) % 18),
+      generation: 1,
+      loneliness: seed.society === 'crestwood' ? 28 : 34,
+      happiness: seed.stats.morale,
     };
   });
 }

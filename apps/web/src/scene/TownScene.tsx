@@ -1,4 +1,4 @@
-import { Line, OrbitControls } from '@react-three/drei';
+import { Html, Line, OrbitControls } from '@react-three/drei';
 import { Canvas } from '@react-three/fiber';
 import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
 import type { DialogueTurn, WorldState } from '@glasstown/sim';
@@ -59,6 +59,7 @@ export function TownScene({
 
   const activeTurn = turns[turnIndex];
   let connectionPoints: [[number, number, number], [number, number, number]] | null = null;
+  let isRomanticChat = false;
   if (activeTurn) {
     const sIdx = world.employees.findIndex((e) => e.id === activeTurn.speakerId);
     const lIdx = world.employees.findIndex((e) => e.id === activeTurn.listenerId);
@@ -69,6 +70,13 @@ export function TownScene({
         [p1[0], p1[1] + 0.9, p1[2]],
         [p2[0], p2[1] + 0.9, p2[2]],
       ];
+      const prof = world.socialProfiles?.find(
+        (p) => p.ownerId === activeTurn.speakerId && p.targetId === activeTurn.listenerId,
+      );
+      isRomanticChat =
+        prof?.relationshipStatus === 'dating' ||
+        prof?.relationshipStatus === 'married' ||
+        (prof?.affection ?? 0) > 70;
     }
   }
 
@@ -92,13 +100,28 @@ export function TownScene({
       />
 
       {connectionPoints && activeTurn && (
-        <Line
-          points={connectionPoints}
-          color={getRelationshipColor(activeTurn.relationship)}
-          lineWidth={2.5}
-          transparent
-          opacity={0.75}
-        />
+        <>
+          <Line
+            points={connectionPoints}
+            color={isRomanticChat ? '#f43f5e' : getRelationshipColor(activeTurn.relationship)}
+            lineWidth={2.5}
+            transparent
+            opacity={0.75}
+          />
+          {isRomanticChat && (
+            <Html
+              position={[
+                (connectionPoints[0][0] + connectionPoints[1][0]) / 2,
+                1.65,
+                (connectionPoints[0][2] + connectionPoints[1][2]) / 2,
+              ]}
+              center
+              distanceFactor={16}
+            >
+              <span className="text-sm drop-shadow pointer-events-none select-none">❤️</span>
+            </Html>
+          )}
+        </>
       )}
 
       {world.employees.map((emp, idx) => {

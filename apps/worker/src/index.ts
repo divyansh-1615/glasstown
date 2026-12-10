@@ -412,8 +412,8 @@ async function advanceAndPersist(env: Env): Promise<{ state: WorldState; events:
       env.DB
         .prepare(
           `INSERT OR REPLACE INTO social_profiles
-           (owner_id, target_id, relationship, trust, perceived_goal, last_sentiment)
-           VALUES (?, ?, ?, ?, ?, ?)`,
+           (owner_id, target_id, relationship, trust, perceived_goal, last_sentiment, affection, relationship_status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           prof.ownerId,
@@ -422,7 +422,32 @@ async function advanceAndPersist(env: Env): Promise<{ state: WorldState; events:
           prof.trust,
           prof.perceivedGoal,
           prof.lastSentiment,
+          prof.affection ?? 30,
+          prof.relationshipStatus ?? 'stranger',
         ),
+    );
+  }
+
+  for (const sk of state.skillLibrary.slice(-30)) {
+    stmts.push(
+      env.DB
+        .prepare(
+          `INSERT OR REPLACE INTO skill_library
+           (id, citizen_id, situation_tag, strategy_text, success_score, times_used)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(sk.id, sk.citizenId, sk.situationTag, sk.strategyText, sk.successScore, sk.timesUsed),
+    );
+  }
+
+  for (const fam of state.familyTree) {
+    stmts.push(
+      env.DB
+        .prepare(
+          `INSERT OR IGNORE INTO family_tree (id, child_id, parent1_id, parent2_id, born_day)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .bind(fam.id, fam.childId, fam.parent1Id, fam.parent2Id, fam.bornDay),
     );
   }
 
