@@ -10,6 +10,13 @@ import {
   type WorldEvent,
   type WorldState,
 } from '@glasstown/sim';
+import {
+  generateObserverReport,
+  getMiroFishGraph,
+  injectSeedEvent,
+  interviewEmployee,
+  propagateRumors,
+} from './mirofish';
 import { runPianoBrain } from './piano';
 
 export interface Env {
@@ -441,6 +448,7 @@ async function advanceAndPersist(env: Env): Promise<{ state: WorldState; events:
   }
 
   await env.DB.batch(stmts);
+  await propagateRumors(env.DB, state);
   return { state, events };
 }
 
@@ -543,6 +551,41 @@ export default {
     if (url.pathname === '/api/tick' && request.method === 'POST') {
       const result = await advanceAndPersist(env);
       return json(result);
+    }
+
+    if (url.pathname === '/api/mirofish/inject' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as { title?: string };
+      const state = await getLatestState(env.DB);
+      const res = await injectSeedEvent(env.DB, state, body.title ?? '20% Pay Cut');
+      return json(res);
+    }
+
+    if (url.pathname === '/api/mirofish/graph' && request.method === 'GET') {
+      const state = await getLatestState(env.DB);
+      const graph = await getMiroFishGraph(env.DB, state);
+      return json(graph);
+    }
+
+    if (url.pathname === '/api/mirofish/report' && request.method === 'POST') {
+      const state = await getLatestState(env.DB);
+      const report = await generateObserverReport(env.DB, state, env.GROQ_API_KEY);
+      return json(report);
+    }
+
+    if (url.pathname === '/api/mirofish/interview' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as {
+        employeeId?: string;
+        question?: string;
+      };
+      const state = await getLatestState(env.DB);
+      const res = await interviewEmployee(
+        env.DB,
+        state,
+        body.employeeId ?? 'nora',
+        body.question ?? 'How are you feeling about work today?',
+        env.GROQ_API_KEY,
+      );
+      return json(res);
     }
 
     return json({ error: 'Not found' }, 404);

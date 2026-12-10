@@ -4,6 +4,11 @@ import type { Employee } from '@glasstown/sim';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { createOverallsTexture, createPlaidTexture } from '../utils/textures';
+import {
+  buildSidewalkPath,
+  createInitialMotionState,
+  pickNextMicroAction,
+} from '../utils/npcController';
 import { getEmployeeTargetPosition } from './coordinates';
 
 interface EmployeeAvatarProps {
@@ -68,40 +73,89 @@ export function EmployeeAvatar({
     employee.burnoutDays > 0 || (employee.action === 'resting' && employee.stats.energy < 22);
   const isTired = employee.stats.energy < 30;
   const isStressed = employee.stats.stress > 75;
+  const motionRef = useRef(createInitialMotionState(employee, index));
 
   const target = useMemo(
-    () => new THREE.Vector3(...getEmployeeTargetPosition(employee.location, index)),
+    () => getEmployeeTargetPosition(employee.location, index),
     [employee.location, index],
   );
 
   useFrame((state, delta) => {
     if (!groupRef.current) return;
     const pos = groupRef.current.position;
-    const dist = pos.distanceTo(target);
     const t = state.clock.elapsedTime;
+    const m = motionRef.current;
 
-    if (dist > 0.14) {
-      const dir = target.clone().sub(pos);
-      const angle = Math.atan2(dir.x, dir.z);
-      groupRef.current.rotation.y = angle;
-      pos.lerp(target, Math.min(1, delta * 2.8));
-      pos.y = Math.abs(Math.sin(t * 10)) * 0.12;
+    if (m.lastBackendLocation !== employee.location) {
+      m.lastBackendLocation = employee.location;
+      m.waypointQueue = buildSidewalkPath(pos.x, pos.z, target[0], target[2]);
+      m.activityTimer = 1.6;
+      m.localAction =
+        employee.action === 'working' || employee.action === 'working_late'
+          ? 'working_desk'
+          : employee.action === 'talking'
+            ? 'talking'
+            : employee.location === 'coffee_stall' || employee.location === 'hq_pantry'
+              ? 'drinking_coffee'
+              : 'walking';
+    }
 
-      const swing = Math.sin(t * 10) * 0.6;
-      if (leftLegRef.current) leftLegRef.current.rotation.x = swing;
-      if (rightLegRef.current) rightLegRef.current.rotation.x = -swing;
-      if (leftArmRef.current) leftArmRef.current.rotation.x = -swing * 0.75;
-      if (rightArmRef.current) rightArmRef.current.rotation.x = swing * 0.75;
+    if (m.waypointQueue.length > 0 && !isRagdoll) {
+      const [wx, wz] = m.waypointQueue[0];
+      const dx = wx - pos.x;
+      const dz = wz - pos.z;
+      const dist = Math.hypot(dx, dz);
+
+      if (dist <= 0.18) {
+        m.waypointQueue.shift();
+      } else {
+        const step = Math.min(dist, 2.4 * delta);
+        pos.x += (dx / dist) * step;
+        pos.z += (dz / dist) * step;
+        groupRef.current.rotation.y = Math.atan2(dx, dz);
+        pos.y = Math.abs(Math.sin(t * 10)) * 0.12;
+
+        const swing = Math.sin(t * 10) * 0.6;
+        if (leftLegRef.current) leftLegRef.current.rotation.x = swing;
+        if (rightLegRef.current) rightLegRef.current.rotation.x = -swing;
+        if (leftArmRef.current) leftArmRef.current.rotation.x = -swing * 0.75;
+        if (rightArmRef.current) rightArmRef.current.rotation.x = swing * 0.75;
+      }
     } else {
       pos.y = 0;
-      const isWorking = employee.action === 'working' || employee.action === 'working_late';
-      const armBob = isWorking
-        ? Math.sin(t * 14 + index) * 0.18 - 0.45
-        : Math.sin(t * 2 + index) * 0.04;
+      m.activityTimer -= delta;
+      if (m.activityTimer <= 0 && !isRagdoll) {
+        pickNextMicroAction(employee, index, pos.x, pos.z, m);
+      }
+
+      const activeMode =
+        activeDialogue || isTyping
+          ? 'talking'
+          : employee.action === 'working' || employee.action === 'working_late'
+            ? 'working_desk'
+            : m.localAction;
+
       if (leftLegRef.current) leftLegRef.current.rotation.x = 0;
       if (rightLegRef.current) rightLegRef.current.rotation.x = 0;
-      if (leftArmRef.current) leftArmRef.current.rotation.x = armBob;
-      if (rightArmRef.current) rightArmRef.current.rotation.x = -armBob * (isWorking ? -1 : 1);
+
+      if (activeMode === 'working_desk') {
+        const typeSwing = Math.sin(t * 18 + index) * 0.22 - 0.55;
+        if (leftArmRef.current) leftArmRef.current.rotation.x = typeSwing;
+        if (rightArmRef.current) rightArmRef.current.rotation.x = -typeSwing - 1.1;
+      } else if (activeMode === 'talking') {
+        const gesture = Math.sin(t * 7 + index) * 0.35 - 0.35;
+        if (leftArmRef.current) leftArmRef.current.rotation.x = gesture;
+        if (rightArmRef.current) rightArmRef.current.rotation.x = -gesture * 0.6;
+      } else if (activeMode === 'drinking_coffee') {
+        if (leftArmRef.current) leftArmRef.current.rotation.x = 0.05;
+        if (rightArmRef.current) {
+          rightArmRef.current.rotation.x = -0.95 + Math.sin(t * 2.5 + index) * 0.12;
+        }
+      } else {
+        const idleBob = Math.sin(t * 2.5 + index) * 0.08;
+        if (leftArmRef.current) leftArmRef.current.rotation.x = idleBob;
+        if (rightArmRef.current) rightArmRef.current.rotation.x = -idleBob;
+      }
     }
 
     if (bodyRef.current) {
@@ -186,6 +240,12 @@ export function EmployeeAvatar({
             <sphereGeometry args={[0.11, 8, 8]} />
             <meshStandardMaterial color="#eab308" roughness={0.7} />
           </mesh>
+          {(employee.location === 'coffee_stall' || employee.location === 'hq_pantry') && (
+            <mesh position={[0, -0.38, 0.14]} castShadow>
+              <cylinderGeometry args={[0.06, 0.05, 0.12, 8]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.35} />
+            </mesh>
+          )}
         </group>
         <group ref={rightArmRef} position={[0.34, 0.98, 0]}>
           <mesh position={[0, -0.18, 0]} castShadow>
@@ -196,6 +256,12 @@ export function EmployeeAvatar({
             <sphereGeometry args={[0.11, 8, 8]} />
             <meshStandardMaterial color="#eab308" roughness={0.7} />
           </mesh>
+          {(employee.location === 'coffee_stall' || employee.location === 'hq_pantry') && (
+            <mesh position={[0, -0.38, 0.14]} castShadow>
+              <cylinderGeometry args={[0.06, 0.05, 0.12, 8]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.35} />
+            </mesh>
+          )}
         </group>
 
         {/* Chunky Head + Dark Outline + Facial Details */}

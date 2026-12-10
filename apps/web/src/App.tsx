@@ -17,6 +17,7 @@ import {
   Laptop,
   Pause,
   Play,
+  Radar,
   RotateCcw,
   Scale,
   SkipForward,
@@ -24,6 +25,7 @@ import {
 import { useEffect, useState } from 'react';
 import { EventFeed } from './components/EventFeed';
 import { InspectorPanel } from './components/InspectorPanel';
+import { MiroFishPanel } from './components/MiroFishPanel';
 import { SocietyDrawer } from './components/SocietyDrawer';
 import { TownScene } from './scene/TownScene';
 
@@ -55,7 +57,7 @@ export function App() {
     llmCalls: 0,
   });
   const [selectedId, setSelectedId] = useState<string | null>('nora');
-  const [showSociety, setShowSociety] = useState<boolean>(false);
+  const [rightPanel, setRightPanel] = useState<'inspector' | 'society' | 'mirofish'>('inspector');
   const [roofCutaway, setRoofCutaway] = useState<boolean>(true);
   const [playing, setPlaying] = useState<boolean>(true);
   const [speed, setSpeed] = useState<1 | 2 | 5>(1);
@@ -196,10 +198,23 @@ export function App() {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setShowSociety((s) => !s)}
+            onClick={() => setRightPanel((p) => (p === 'mirofish' ? 'inspector' : 'mirofish'))}
+            title="Toggle MiroFish What-If & Observer"
+            className={`px-2.5 py-1.5 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer border ${
+              rightPanel === 'mirofish'
+                ? 'bg-fuchsia-600 text-white border-fuchsia-400'
+                : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+            }`}
+          >
+            <Radar className="w-3.5 h-3.5" />
+            MiroFish
+          </button>
+          <button
+            type="button"
+            onClick={() => setRightPanel((p) => (p === 'society' ? 'inspector' : 'society'))}
             title="Toggle Society & Culture Drawer"
             className={`px-2.5 py-1.5 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer border ${
-              showSociety
+              rightPanel === 'society'
                 ? 'bg-amber-500 text-slate-950 border-amber-400'
                 : world.cultureNorms?.strikeActive
                   ? 'bg-rose-900/80 text-rose-100 border-rose-500'
@@ -312,8 +327,15 @@ export function App() {
           </div>
         </div>
 
-        {showSociety ? (
-          <SocietyDrawer world={world} onClose={() => setShowSociety(false)} />
+        {rightPanel === 'mirofish' ? (
+          <MiroFishPanel
+            world={world}
+            workerUrl={WORKER_URL}
+            onInjected={() => void fetchLiveWorld()}
+            onClose={() => setRightPanel('inspector')}
+          />
+        ) : rightPanel === 'society' ? (
+          <SocietyDrawer world={world} onClose={() => setRightPanel('inspector')} />
         ) : (
           selectedEmployee && (
             <InspectorPanel
@@ -322,7 +344,10 @@ export function App() {
               memories={memories}
               playbook={mode === 'live' ? playbook : null}
               onClose={() => setSelectedId(null)}
-              onSelectEmployee={(id) => setSelectedId(id)}
+              onSelectEmployee={(id) => {
+                setSelectedId(id);
+                setRightPanel('inspector');
+              }}
             />
           )
         )}
