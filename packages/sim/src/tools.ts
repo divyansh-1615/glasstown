@@ -1,12 +1,22 @@
 import { zoneForLocation } from './clock.js';
 import type {
   AgentMemory,
+  ConstitutionRuleKey,
   Employee,
   PolicyRuleType,
   SubLocationId,
   WorldEvent,
   WorldState,
 } from './types.js';
+
+const VALID_RULE_KEYS: ReadonlySet<ConstitutionRuleKey> = new Set([
+  'tax_rate',
+  'work_hours',
+  'pantry_access',
+  'overtime_cap',
+  'wage_hike',
+  'housing_subsidy',
+]);
 
 const VALID_POLICY_TYPES: ReadonlySet<PolicyRuleType> = new Set([
   'wage_hike',
@@ -34,7 +44,9 @@ export type AgentToolName =
   | 'reflect'
   | 'propose_policy'
   | 'vote_on_policy'
-  | 'form_or_join_coalition';
+  | 'form_or_join_coalition'
+  | 'propose_amendment'
+  | 'cast_vote';
 
 export interface AgentToolCall {
   name: AgentToolName;
@@ -303,6 +315,102 @@ export function applyValidatedToolCall(
       location: actor.location,
       summary: `${actor.name} organized/joined coalition "${faction.name}" (${faction.memberIds.length} members).`,
       isAnomaly: false,
+    });
+    return { accepted: true, events, memories };
+  }
+
+  if (call.name === 'propose_amendment') {
+    const ruleKey = String(call.args.rule_key ?? '') as ConstitutionRuleKey;
+    const proposedText = String(call.args.proposed_text ?? '').slice(0, 120).trim();
+    const proposedValue = Number(call.args.proposed_value ?? 0);
+    if (!VALID_RULE_KEYS.has(ruleKey) || !proposedText || !Number.isFinite(proposedValue)) {
+      return { accepted: false, reason: 'Invalid amendment parameters', events, memories };
+    }
+    const id = `amd_${state.tick}_${actor.id}`;
+    state.amendments.push({
+      id,
+      proposedBy: actor.id,
+      ruleKey,
+      proposedText,
+      proposedValue,
+      votesFor: 1,
+      votesAgainst: 0,
+      voterIds: [actor.id],
+      status: 'voting',
+      createdDay: state.day,
+    });
+    actor.speech = `Amendment: ${proposedText}`;
+    events.push({
+      id: `evt_${state.tick}_tool_${evtIdxStart}`,
+      tick: state.tick,
+      day: state.day,
+      simTimeMinutes: state.simTimeMinutes,
+      type: 'policy_proposal',
+      actorId: actor.id,
+      zone: zoneForLocation(actor.location),
+      location: actor.location,
+      summary: `${actor.name} proposed Constitution amendment (${ruleKey}): "${proposedText}".`,
+      isAnomaly: false,
+    });
+    return { accepted: true, events, memories };
+  }
+
+  if (call.name === 'cast_vote') {
+    const amendmentId = String(call.args.amendment_id ?? '');
+    const vote = String(call.args.vote ?? '').toLowerCase();
+    const reason = String(call.args.reason ?? '').slice(0, 120).trim();
+    const amd = state.amendments.find((a) => a.id === amendmentId && a.status === 'voting');
+    if (!amd || (vote !== 'for' && vote !== 'against')) {
+      return { accepted: false, reason: 'Open amendment not found or invalid vote', events, memories };
+    }
+    if (amd.voterIds.includes(actor.id)) {
+      return { accepted: false, reason: 'Already voted on this amendment', events, memories };
+    }
+    amd.voterIds.push(actor.id);
+    if (vote === 'for') amd.votesFor += 1;
+    else amd.votesAgainst += 1;
+
+    if (amd.votesFor >= 4) {
+      amd.status = 'passed';
+      const existing = state.constitution.find(
+        (l) => l.ruleKey === amd.ruleKey && l.status === 'active',
+      );
+      if (existing) {
+        existing.ruleText = amd.proposedText;
+        existing.numericValue = amd.proposedValue;
+        existing.passedDay = state.day;
+      } else {
+        state.constitution.push({
+          id: `law_${amd.ruleKey}_${state.day}`,
+          ruleKey: amd.ruleKey,
+          ruleText: amd.proposedText,
+          numericValue: amd.proposedValue,
+          passedDay: state.day,
+          status: 'active',
+        });
+      }
+      if (amd.ruleKey === 'overtime_cap' || amd.ruleKey === 'wage_hike' || amd.ruleKey === 'housing_subsidy') {
+        if (!state.activePolicies.includes(amd.ruleKey)) {
+          state.activePolicies.push(amd.ruleKey);
+        }
+        state.cultureNorms.strikeActive = false;
+      }
+    } else if (amd.votesAgainst >= 4) {
+      amd.status = 'rejected';
+    }
+
+    actor.speech = `Voted ${vote} on ${amd.ruleKey}`;
+    events.push({
+      id: `evt_${state.tick}_tool_${evtIdxStart}`,
+      tick: state.tick,
+      day: state.day,
+      simTimeMinutes: state.simTimeMinutes,
+      type: 'policy_vote',
+      actorId: actor.id,
+      zone: zoneForLocation(actor.location),
+      location: actor.location,
+      summary: `${actor.name} cast vote ${vote.toUpperCase()} on ${amd.ruleKey}${reason ? ` (${reason})` : ''} [${amd.status}].`,
+      isAnomaly: amd.status === 'passed',
     });
     return { accepted: true, events, memories };
   }

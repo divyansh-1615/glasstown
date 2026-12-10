@@ -17,6 +17,14 @@ export function SocietyDrawer({ world, onClose }: SocietyDrawerProps) {
   const proposals = world.proposals ?? [];
   const factions = world.factions ?? [];
   const activePolicies = world.activePolicies ?? [];
+  const constitution = world.constitution ?? [];
+  const amendments = world.amendments ?? [];
+  const memes = world.culturalMemes ?? [];
+  const socialProfiles = world.socialProfiles ?? [];
+  const byId = new Map(world.employees.map((e) => [e.id, e.name]));
+  const strongBonds = socialProfiles
+    .filter((p) => p.relationship === 'ally' || p.relationship === 'rival')
+    .slice(0, 6);
 
   return (
     <aside className="w-80 bg-slate-900/95 backdrop-blur border-l border-slate-800 flex flex-col h-full overflow-y-auto">
@@ -174,6 +182,84 @@ export function SocietyDrawer({ world, onClose }: SocietyDrawerProps) {
             </div>
           )}
         </div>
+
+        {/* Live Constitution & Amendments */}
+        <div className="pt-2 border-t border-slate-800 space-y-2">
+          <div className="font-semibold text-slate-300">
+            Live Constitution ({constitution.length})
+          </div>
+          <div className="space-y-1.5">
+            {constitution.map((law) => (
+              <div key={law.id} className="p-2 rounded bg-slate-800/60 border border-slate-800">
+                <div className="font-mono text-[10px] text-sky-300">{law.ruleKey}</div>
+                <div className="text-[11px] text-slate-200">{law.ruleText}</div>
+              </div>
+            ))}
+          </div>
+          {amendments.length > 0 && (
+            <div className="space-y-1 pt-1">
+              <div className="text-[11px] font-semibold text-amber-300">Amendments</div>
+              {amendments.slice(-3).reverse().map((amd) => (
+                <div key={amd.id} className="p-2 rounded bg-amber-950/30 border border-amber-500/30">
+                  <div className="flex justify-between text-[10px] font-mono text-amber-200">
+                    <span>{amd.ruleKey}</span>
+                    <span>
+                      {amd.status} · {amd.votesFor}Y/{amd.votesAgainst}N
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-200">{amd.proposedText}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Cultural Memes */}
+        <div className="pt-2 border-t border-slate-800 space-y-2">
+          <div className="font-semibold text-slate-300">Cultural Trends &amp; Memes</div>
+          <div className="space-y-1.5">
+            {memes.map((m) => (
+              <div key={m.id} className="p-2 rounded bg-slate-800/60 border border-slate-800 space-y-1">
+                <div className="flex justify-between items-center">
+                  <span className="font-semibold text-amber-200">{m.name}</span>
+                  <span className="text-[10px] font-mono text-slate-400">
+                    {m.believers.length} believers
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-300 italic">“{m.slogan}”</div>
+                <div className="text-[10px] text-slate-400">
+                  {m.believers.map((id) => byId.get(id) ?? id).join(', ')}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Social Web */}
+        {strongBonds.length > 0 && (
+          <div className="pt-2 border-t border-slate-800 space-y-2">
+            <div className="font-semibold text-slate-300">Social Web (Allies &amp; Rivals)</div>
+            <div className="space-y-1">
+              {strongBonds.map((p) => (
+                <div
+                  key={`${p.ownerId}-${p.targetId}`}
+                  className="px-2 py-1 rounded bg-slate-800/50 flex justify-between text-[11px]"
+                >
+                  <span className="text-slate-200">
+                    {byId.get(p.ownerId) ?? p.ownerId} → {byId.get(p.targetId) ?? p.targetId}
+                  </span>
+                  <span
+                    className={`font-mono uppercase text-[10px] ${
+                      p.relationship === 'ally' ? 'text-emerald-300' : 'text-rose-400'
+                    }`}
+                  >
+                    {p.relationship} ({p.trust})
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </aside>
   );

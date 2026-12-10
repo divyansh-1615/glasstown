@@ -58,6 +58,7 @@ export interface Employee {
   dailyWage: number;
   dailyRent: number;
   savings: number;
+  currentGoal?: string;
 }
 
 export interface AgentMemory {
@@ -139,6 +140,65 @@ export interface EconomyState {
   wealthGap: number;
 }
 
+export type SocialRelationship = 'ally' | 'friend' | 'neutral' | 'rival';
+export type SentimentType = 'warm' | 'annoyed' | 'suspicious' | 'respectful';
+
+export interface SocialProfile {
+  ownerId: string;
+  targetId: string;
+  relationship: SocialRelationship;
+  trust: number;
+  perceivedGoal: string;
+  lastSentiment: SentimentType;
+}
+
+export type ConstitutionRuleKey =
+  | 'tax_rate'
+  | 'work_hours'
+  | 'pantry_access'
+  | 'overtime_cap'
+  | 'wage_hike'
+  | 'housing_subsidy';
+
+export interface ConstitutionLaw {
+  id: string;
+  ruleKey: ConstitutionRuleKey;
+  ruleText: string;
+  numericValue: number;
+  passedDay: number;
+  status: 'active' | 'repealed';
+}
+
+export interface Amendment {
+  id: string;
+  proposedBy: string;
+  ruleKey: ConstitutionRuleKey;
+  proposedText: string;
+  proposedValue: number;
+  votesFor: number;
+  votesAgainst: number;
+  voterIds: string[];
+  status: 'voting' | 'passed' | 'rejected';
+  createdDay: number;
+}
+
+export interface CulturalMeme {
+  id: string;
+  name: string;
+  slogan: string;
+  originAgentId: string;
+  believers: string[];
+  strength: number;
+}
+
+export interface DialogueTurn {
+  speakerId: string;
+  listenerId: string;
+  text: string;
+  relationship: SocialRelationship;
+  turnIndex: number;
+}
+
 export interface StatDelta {
   energy?: number;
   stress?: number;
@@ -177,6 +237,11 @@ export interface WorldState {
   factions: Faction[];
   cultureNorms: CultureNorms;
   activePolicies: PolicyRuleType[];
+  socialProfiles: SocialProfile[];
+  constitution: ConstitutionLaw[];
+  amendments: Amendment[];
+  culturalMemes: CulturalMeme[];
+  activeConversation?: DialogueTurn[];
 }
 
 export interface StepResult {

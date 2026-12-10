@@ -10,6 +10,8 @@ interface EmployeeAvatarProps {
   employee: Employee;
   index: number;
   selected: boolean;
+  activeDialogue?: string;
+  isTyping?: boolean;
   onSelect: () => void;
 }
 
@@ -43,6 +45,8 @@ export function EmployeeAvatar({
   employee,
   index,
   selected,
+  activeDialogue,
+  isTyping = false,
   onSelect,
 }: EmployeeAvatarProps) {
   const groupRef = useRef<THREE.Group>(null);
@@ -326,14 +330,22 @@ export function EmployeeAvatar({
         )}
       </group>
 
-      {/* Floating Nameplate & Speech Bubble */}
-      <Html position={[0, 2.05, 0]} center distanceFactor={24}>
+      {/* Crisp Overhead Dialogue Bubble (4.5s turn playback + 0.8s typing indicator) */}
+      {(isTyping || activeDialogue || employee.speech) && (
+        <Html position={[0, 2.5, 0]} center distanceFactor={13}>
+          <div className="max-w-[210px] px-3 py-1.5 rounded-xl bg-white/95 text-slate-900 text-[11px] font-semibold shadow-xl border-2 border-slate-300 leading-snug text-center pointer-events-none">
+            {isTyping ? (
+              <span className="tracking-widest text-slate-500 animate-pulse">...</span>
+            ) : (
+              `“${activeDialogue ?? employee.speech}”`
+            )}
+          </div>
+        </Html>
+      )}
+
+      {/* Floating Nameplate */}
+      <Html position={[0, 2.0, 0]} center distanceFactor={24}>
         <div className="flex flex-col items-center gap-1 pointer-events-auto">
-          {employee.speech && (
-            <div className="max-w-[180px] px-2.5 py-1 rounded-lg bg-white text-slate-900 text-[10px] font-medium shadow-md border border-slate-200 leading-tight text-center">
-              “{employee.speech}”
-            </div>
-          )}
           <button
             type="button"
             onClick={onSelect}

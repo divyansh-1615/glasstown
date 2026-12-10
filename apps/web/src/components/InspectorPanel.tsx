@@ -68,6 +68,9 @@ export function InspectorPanel({
         <div className="rounded-lg bg-slate-800/60 p-3 space-y-1">
           <div className="text-[11px] uppercase tracking-wider text-slate-400">Now</div>
           <div className="text-slate-100 font-medium">{employee.activity}</div>
+          {employee.currentGoal && (
+            <div className="text-xs text-amber-300">Goal: {employee.currentGoal}</div>
+          )}
           <div className="text-xs text-slate-400">
             Location: <span className="font-mono text-slate-300">{employee.location}</span>
           </div>

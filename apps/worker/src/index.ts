@@ -10,7 +10,7 @@ import {
   type WorldEvent,
   type WorldState,
 } from '@glasstown/sim';
-import { runSelectiveAgentBrain } from './brain';
+import { runPianoBrain } from './piano';
 
 export interface Env {
   DB: D1Database;
@@ -175,7 +175,7 @@ async function advanceAndPersist(env: Env): Promise<{ state: WorldState; events:
     const recentMems = await getRecentMemories(env.DB, undefined, 25);
     const candidate = [...state.employees].sort((a, b) => b.stats.stress - a.stats.stress)[0];
     const pb = candidate ? await getPlaybook(env.DB, candidate.id) : null;
-    const brainRes = await runSelectiveAgentBrain(
+    const brainRes = await runPianoBrain(
       state,
       recentMems,
       env.GROQ_API_KEY,
@@ -347,6 +347,77 @@ async function advanceAndPersist(env: Env): Promise<{ state: WorldState; events:
         state.tick,
       ),
   );
+
+  for (const law of state.constitution) {
+    stmts.push(
+      env.DB
+        .prepare(
+          `INSERT OR REPLACE INTO constitution
+           (id, rule_key, rule_text, numeric_value, passed_day, status)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(law.id, law.ruleKey, law.ruleText, law.numericValue, law.passedDay, law.status),
+    );
+  }
+
+  for (const amd of state.amendments) {
+    stmts.push(
+      env.DB
+        .prepare(
+          `INSERT OR REPLACE INTO amendments
+           (id, proposed_by, rule_key, proposed_text, proposed_value, votes_for, votes_against, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          amd.id,
+          amd.proposedBy,
+          amd.ruleKey,
+          amd.proposedText,
+          amd.proposedValue,
+          amd.votesFor,
+          amd.votesAgainst,
+          amd.status,
+        ),
+    );
+  }
+
+  for (const meme of state.culturalMemes) {
+    stmts.push(
+      env.DB
+        .prepare(
+          `INSERT OR REPLACE INTO cultural_memes
+           (id, name, slogan, origin_agent_id, believers_json, strength)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          meme.id,
+          meme.name,
+          meme.slogan,
+          meme.originAgentId,
+          JSON.stringify(meme.believers),
+          meme.strength,
+        ),
+    );
+  }
+
+  for (const prof of state.socialProfiles.slice(0, 30)) {
+    stmts.push(
+      env.DB
+        .prepare(
+          `INSERT OR REPLACE INTO social_profiles
+           (owner_id, target_id, relationship, trust, perceived_goal, last_sentiment)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          prof.ownerId,
+          prof.targetId,
+          prof.relationship,
+          prof.trust,
+          prof.perceivedGoal,
+          prof.lastSentiment,
+        ),
+    );
+  }
 
   if (metric) {
     stmts.push(

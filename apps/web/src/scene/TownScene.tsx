@@ -1,18 +1,26 @@
-import { OrbitControls } from '@react-three/drei';
+import { Line, OrbitControls } from '@react-three/drei';
 import { Canvas } from '@react-three/fiber';
 import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
-import type { WorldState } from '@glasstown/sim';
+import type { DialogueTurn, WorldState } from '@glasstown/sim';
+import { useEffect, useState } from 'react';
 import * as THREE from 'three';
 import { Buildings } from './Buildings';
 import { EmployeeAvatar } from './EmployeeAvatar';
 import { Environment } from './Environment';
 import { TownProps } from './TownProps';
+import { getEmployeeTargetPosition } from './coordinates';
 
 interface TownSceneProps {
   world: WorldState;
   selectedId: string | null;
   roofCutaway: boolean;
   onSelectEmployee: (id: string) => void;
+}
+
+function getRelationshipColor(rel: DialogueTurn['relationship']): string {
+  if (rel === 'ally' || rel === 'friend') return '#22c55e';
+  if (rel === 'rival') return '#ef4444';
+  return '#f8fafc';
 }
 
 export function TownScene({
@@ -23,6 +31,46 @@ export function TownScene({
 }: TownSceneProps) {
   const isNight = world.phase === 'night';
   const hasLateWorkers = world.employees.some((e) => e.workingLate);
+  const turns = world.activeConversation ?? [];
+  const [turnIndex, setTurnIndex] = useState(0);
+  const [isTyping, setIsTyping] = useState(false);
+
+  useEffect(() => {
+    setTurnIndex(0);
+    if (turns.length === 0) {
+      setIsTyping(false);
+      return;
+    }
+    setIsTyping(true);
+    const typingTimer = setTimeout(() => setIsTyping(false), 800);
+    const interval = setInterval(() => {
+      setTurnIndex((prev) => {
+        const next = (prev + 1) % turns.length;
+        setIsTyping(true);
+        setTimeout(() => setIsTyping(false), 800);
+        return next;
+      });
+    }, 4500);
+    return () => {
+      clearTimeout(typingTimer);
+      clearInterval(interval);
+    };
+  }, [world.tick, turns.length]);
+
+  const activeTurn = turns[turnIndex];
+  let connectionPoints: [[number, number, number], [number, number, number]] | null = null;
+  if (activeTurn) {
+    const sIdx = world.employees.findIndex((e) => e.id === activeTurn.speakerId);
+    const lIdx = world.employees.findIndex((e) => e.id === activeTurn.listenerId);
+    if (sIdx >= 0 && lIdx >= 0) {
+      const p1 = getEmployeeTargetPosition(world.employees[sIdx].location, sIdx);
+      const p2 = getEmployeeTargetPosition(world.employees[lIdx].location, lIdx);
+      connectionPoints = [
+        [p1[0], p1[1] + 0.9, p1[2]],
+        [p2[0], p2[1] + 0.9, p2[2]],
+      ];
+    }
+  }
 
   return (
     <Canvas
@@ -43,15 +91,30 @@ export function TownScene({
         employees={world.employees}
       />
 
-      {world.employees.map((emp, idx) => (
-        <EmployeeAvatar
-          key={emp.id}
-          employee={emp}
-          index={idx}
-          selected={selectedId === emp.id}
-          onSelect={() => onSelectEmployee(emp.id)}
+      {connectionPoints && activeTurn && (
+        <Line
+          points={connectionPoints}
+          color={getRelationshipColor(activeTurn.relationship)}
+          lineWidth={2.5}
+          transparent
+          opacity={0.75}
         />
-      ))}
+      )}
+
+      {world.employees.map((emp, idx) => {
+        const isSpeaker = activeTurn?.speakerId === emp.id;
+        return (
+          <EmployeeAvatar
+            key={emp.id}
+            employee={emp}
+            index={idx}
+            selected={selectedId === emp.id}
+            activeDialogue={isSpeaker && !isTyping ? activeTurn.text : undefined}
+            isTyping={isSpeaker && isTyping}
+            onSelect={() => onSelectEmployee(emp.id)}
+          />
+        );
+      })}
 
       <OrbitControls
         enableDamping

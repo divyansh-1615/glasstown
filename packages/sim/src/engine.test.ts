@@ -121,3 +121,40 @@ test('civilizational economy, proposals, voting, and coalitions apply to WorldSt
   assert.equal(facRes.accepted, true);
   assert.equal(world.factions.length, 1);
 });
+
+test('living Constitution, amendments, cultural memes, and social profiles evolve together', () => {
+  const world = createInitialWorld(42);
+  assert.equal(world.constitution.length, 3);
+  assert.equal(world.culturalMemes.length, 3);
+  assert.equal(world.socialProfiles.length, 90);
+
+  const nora = world.employees.find((e) => e.id === 'nora')!;
+  const amdRes = applyValidatedToolCall(
+    world,
+    nora,
+    {
+      name: 'propose_amendment',
+      args: {
+        rule_key: 'tax_rate',
+        proposed_text: '10% of daily wages go to the Town Fund.',
+        proposed_value: 0.1,
+      },
+    },
+    0,
+  );
+  assert.equal(amdRes.accepted, true);
+  const amdId = world.amendments[0].id;
+
+  for (const id of ['maya', 'tessa', 'sam']) {
+    const voter = world.employees.find((e) => e.id === id)!;
+    applyValidatedToolCall(
+      world,
+      voter,
+      { name: 'cast_vote', args: { amendment_id: amdId, vote: 'for', reason: 'Lower taxes' } },
+      1,
+    );
+  }
+  assert.equal(world.amendments[0].status, 'passed');
+  const taxLaw = world.constitution.find((l) => l.ruleKey === 'tax_rate')!;
+  assert.equal(taxLaw.numericValue, 0.1);
+});

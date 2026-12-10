@@ -8,7 +8,12 @@ import {
 } from './clock.js';
 import type {
   AgentMemory,
+  Amendment,
+  ConstitutionLaw,
+  CulturalMeme,
   Employee,
+  SocialProfile,
+  SocialRelationship,
   StepResult,
   SubLocationId,
   WorldEvent,
@@ -28,6 +33,99 @@ export function computeWealthGap(employees: Employee[]): number {
       ? 0
       : list.reduce((sum, e) => sum + e.money + e.savings, 0) / list.length;
   return Math.round(avg(crestwood) - avg(greenview));
+}
+
+export function relationshipFromTrust(trust: number): SocialRelationship {
+  if (trust >= 80) return 'ally';
+  if (trust >= 65) return 'friend';
+  if (trust <= 45) return 'rival';
+  return 'neutral';
+}
+
+export function createDefaultConstitution(): ConstitutionLaw[] {
+  return [
+    {
+      id: 'law_tax_rate',
+      ruleKey: 'tax_rate',
+      ruleText: '20% of daily wages go to the Town Fund.',
+      numericValue: 0.2,
+      passedDay: 1,
+      status: 'active',
+    },
+    {
+      id: 'law_work_hours',
+      ruleKey: 'work_hours',
+      ruleText: 'Standard shift is 9:00 AM to 6:00 PM.',
+      numericValue: 18,
+      passedDay: 1,
+      status: 'active',
+    },
+    {
+      id: 'law_pantry_access',
+      ruleKey: 'pantry_access',
+      ruleText: 'Coffee and snacks are free for all staff.',
+      numericValue: 1,
+      passedDay: 1,
+      status: 'active',
+    },
+  ];
+}
+
+export function createDefaultMemes(): CulturalMeme[] {
+  return [
+    {
+      id: 'meme_quiet_quitting',
+      name: 'Quiet Quitting',
+      slogan: 'Protect your evenings—no unpaid late crunch.',
+      originAgentId: 'nora',
+      believers: ['nora', 'tessa'],
+      strength: 35,
+    },
+    {
+      id: 'meme_hustle_culture',
+      name: 'Hustle Culture',
+      slogan: 'Ship fast, sleep later, capture market share.',
+      originAgentId: 'alex',
+      believers: ['alex', 'julian'],
+      strength: 40,
+    },
+    {
+      id: 'meme_greenview_solidarity',
+      name: 'Greenview Solidarity',
+      slogan: 'Fair pay and shared governance for Greenview.',
+      originAgentId: 'sam',
+      believers: ['sam', 'ben', 'maya'],
+      strength: 45,
+    },
+  ];
+}
+
+export function createDefaultSocialProfiles(employees: Employee[]): SocialProfile[] {
+  const profiles: SocialProfile[] = [];
+  for (const owner of employees) {
+    for (const target of employees) {
+      if (owner.id === target.id) continue;
+      const trust = owner.trust[target.id] ?? 55;
+      const rel = relationshipFromTrust(trust);
+      profiles.push({
+        ownerId: owner.id,
+        targetId: target.id,
+        relationship: rel,
+        trust,
+        perceivedGoal:
+          target.society === 'crestwood'
+            ? 'Protect margins and ship on investor timelines'
+            : 'Keep workload sustainable and pay fair',
+        lastSentiment:
+          rel === 'ally' || rel === 'friend'
+            ? 'warm'
+            : rel === 'rival'
+              ? 'suspicious'
+              : 'respectful',
+      });
+    }
+  }
+  return profiles;
 }
 
 export function createInitialWorld(seed = 42): WorldState {
@@ -55,6 +153,10 @@ export function createInitialWorld(seed = 42): WorldState {
       strikeActive: false,
     },
     activePolicies: [],
+    socialProfiles: createDefaultSocialProfiles(employees),
+    constitution: createDefaultConstitution(),
+    amendments: [],
+    culturalMemes: createDefaultMemes(),
   };
 }
 
@@ -103,6 +205,21 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
     strikeActive: state.cultureNorms?.strikeActive ?? false,
   };
   const activePolicies = [...(state.activePolicies ?? [])];
+  const constitution = (state.constitution?.length ? state.constitution : createDefaultConstitution()).map(
+    (l) => ({ ...l }),
+  );
+  const amendments: Amendment[] = (state.amendments ?? []).map((a) => ({
+    ...a,
+    voterIds: [...a.voterIds],
+  }));
+  const culturalMemes: CulturalMeme[] = (
+    state.culturalMemes?.length ? state.culturalMemes : createDefaultMemes()
+  ).map((m) => ({ ...m, believers: [...m.believers] }));
+  const socialProfiles: SocialProfile[] = (
+    state.socialProfiles?.length ? state.socialProfiles : createDefaultSocialProfiles(employees)
+  ).map((s) => ({ ...s }));
+  const taxRateLaw = constitution.find((l) => l.ruleKey === 'tax_rate' && l.status === 'active');
+  const taxRate = taxRateLaw ? Math.max(0, Math.min(0.5, taxRateLaw.numericValue)) : 0.2;
   const hasOvertimeCap = activePolicies.includes('overtime_cap');
   const hasCrunchMandate = activePolicies.includes('crunch_mandate');
   const hasWageHike = activePolicies.includes('wage_hike');
@@ -302,13 +419,15 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
       }
     }
 
-    // 6:00 PM daily wage payout
+    // 6:00 PM daily wage payout (with Constitution tax_rate applied)
     if (simTimeMinutes === 1080) {
       const hike = hasWageHike && emp.society === 'greenview' ? 1.15 : 1;
-      const wage = Math.round(emp.dailyWage * hike);
-      const payout = Math.min(economy.companyTreasury, wage);
-      economy.companyTreasury -= payout;
-      emp.money += payout;
+      const grossWage = Math.round(emp.dailyWage * hike);
+      const payout = Math.min(economy.companyTreasury, grossWage);
+      const tax = Math.round(payout * taxRate);
+      const netWage = payout - tax;
+      economy.companyTreasury -= netWage;
+      emp.money += netWage;
       if (emp.money > emp.dailyRent * 4) {
         const save = Math.round((emp.money - emp.dailyRent * 4) * 0.25);
         emp.money -= save;
@@ -501,6 +620,11 @@ export function stepWorld(state: WorldState, minutesPerTick = 15): StepResult {
       factions,
       cultureNorms,
       activePolicies,
+      socialProfiles,
+      constitution,
+      amendments,
+      culturalMemes,
+      activeConversation: undefined,
     },
     events,
     memories,
